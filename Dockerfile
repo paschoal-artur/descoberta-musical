@@ -28,7 +28,8 @@ COPY dags/ dags/
 COPY tests/ tests/
 RUN mkdir -p .airflow dados/brutos dados/processados modelos/mlflow mlruns \
     && chown -R dupla:dupla .airflow dados modelos mlruns \
-    && chmod 700 .airflow
+    && chmod 700 .airflow \
+    && chmod 755 bin/airflow-local
 USER dupla
 CMD ["/app/bin/airflow-local", "iniciar"]
 
