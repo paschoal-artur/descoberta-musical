@@ -1,30 +1,41 @@
 {
   "dia_processado": "2026-12-03",
   "rodada_no_projeto": {
-    "execucao": "diaria_dbt_conferencia_20261203",
+    "execucao": "validacao_entrega_final",
     "dag": "success",
     "tarefas": {
       "baixar_lotes": "success",
       "preparar_parquet": "success",
+      "transformar_e_testar": "success",
       "publicar_tabelas": "success",
-      "transformar_e_testar": "success"
+      "avaliar_modelo": "success"
     },
-    "testes_aprovados": 9
+    "testes_dbt_aprovados": 9
   },
   "falha_provocada_em_copia_isolada": {
-    "execucao": "falha_dbt_qa",
+    "execucao": "bloqueio_dbt_entrega",
     "dag": "failed",
     "tarefas": {
       "baixar_lotes": "success",
       "preparar_parquet": "success",
+      "transformar_e_testar": "failed",
       "publicar_tabelas": "upstream_failed",
-      "transformar_e_testar": "failed"
+      "avaliar_modelo": "upstream_failed"
     },
     "teste_reprovado": "treino_respeita_corte",
     "linhas_que_violaram_o_corte": 1709823,
-    "smtp": "servidor local de captura com STARTTLS",
-    "mensagens_capturadas": 2,
-    "mensagens_adicionais_no_reenvio": 0,
     "publicacao_anterior_preservada": true
+  },
+  "correcao_na_copia": {
+    "execucao": "recuperacao_dbt_entrega",
+    "dag": "success",
+    "tarefas": {
+      "baixar_lotes": "success",
+      "preparar_parquet": "success",
+      "transformar_e_testar": "success",
+      "publicar_tabelas": "success",
+      "avaliar_modelo": "success"
+    },
+    "nova_publicacao": true
   }
 }

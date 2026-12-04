@@ -3,4 +3,4 @@ select
     count(*) as escutas,
     min(ouvido_utc) as primeira_escuta,
     max(ouvido_utc) as ultima_escuta
-from read_parquet('{{ env_var("PARQUET_DO_DIA") | replace("'", "''") }}')
+from read_parquet({{ lista_parquet(var("arquivos_dia")) }})

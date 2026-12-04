@@ -1,4 +1,4 @@
-"""Prepara lotes completos e mede a recorrência da validação, sem abrir o teste."""
+"""Prepara o histórico do experimento e as partições diárias a partir dos lotes públicos."""
 import argparse
 import json
 import shutil
@@ -9,14 +9,13 @@ from pathlib import Path
 
 import duckdb
 
-from lotes import BRUTOS, RAIZ, baixar_periodo, salvar_json, trava
+from lotes import BRUTOS, RAIZ, baixar, baixar_periodo, salvar_json, trava
 
 INICIO = date(2026, 11, 29)
-VALIDACAO = date(2026, 12, 3)
 TESTE = date(2026, 12, 4)
 FIM_AGENDA = date(2026, 12, 10)
 PROCESSADOS = RAIZ / "dados/processados"
-RESULTADOS = RAIZ / "resultados"
+FIXOS = RAIZ / "config/lotes-validacao.json"
 VERSAO = 2
 
 
@@ -35,8 +34,16 @@ def conectar():
 
 def ler_fichas(fim, inicio=INICIO):
     fichas = []
+    conhecidos = {x["lote"]: x for x in json.loads(FIXOS.read_text())}
     for arquivo in sorted(BRUTOS.glob("*/origem.json")):
         dados = json.loads(arquivo.read_text())
+        fixo = conhecidos.get(dados["lote"])
+        if fixo:
+            if fixo["sha256"] != dados["sha256"]:
+                raise ValueError(f"O lote {dados['lote']} diverge do histórico congelado")
+            dados["publicado_utc"] = fixo["publicado_utc"]
+        elif fim == TESTE:
+            continue
         dia = datetime.strptime(dados["arquivo"].split("-")[4], "%Y%m%d").date()
         if inicio <= dia <= fim:
             fichas.append(dados)
@@ -116,19 +123,32 @@ def conferir_cobertura(lotes, fim, inicio=INICIO):
 
 
 def baixar_e_conferir(fim):
-    baixar_periodo(INICIO, fim)
+    for fixo in json.loads(FIXOS.read_text()):
+        ficha = baixar((fixo["lote"], fixo["url"]))
+        if ficha["sha256"] != fixo["sha256"]:
+            raise ValueError(f"O servidor entregou outra versão do lote {fixo['lote']}")
+    if fim != TESTE:
+        baixar_periodo(fim - timedelta(days=1), fim)
     lotes = []
-    for ficha in ler_fichas(fim):
+    inicio = INICIO if fim == TESTE else fim - timedelta(days=1)
+    for ficha in ler_fichas(fim, inicio):
         with tarfile.open(BRUTOS / str(ficha["lote"]) / ficha["arquivo"]) as tar:
             lotes.append(intervalo_envios(tar))
     # Um lote atrasado faz a próxima tentativa consultar o índice outra vez.
-    conferir_cobertura(lotes, fim)
+    conferir_cobertura(lotes, fim, inicio)
 
 
 def organizar(fim, inicio=INICIO, pasta=None):
     pasta = pasta or pasta_janela(fim)
     with trava(pasta), conectar() as db:
         fichas = ler_fichas(fim, inicio)
+        arquivo = pasta / "manifesto.json"
+        if arquivo.is_file():
+            anterior = json.loads(arquivo.read_text())
+            congelados = {x["lote"]: x["sha256_origem"] for x in anterior["lotes"]}
+            fichas = [f for f in fichas if f["lote"] in congelados]
+            if {f["lote"]: f["sha256"] for f in fichas} != congelados:
+                raise ValueError(f"Os lotes locais divergem do manifesto de {pasta.name}")
         lotes = [preparar_lote(db, ficha, pasta, fim, inicio) for ficha in fichas]
         conferir_cobertura(lotes, fim, inicio)
         salvar_json(pasta / "manifesto.json", dict(inicio=str(inicio), fim_exclusivo=str(fim), lotes=lotes))
@@ -140,50 +160,9 @@ def organizar_dia(fim):
     organizar(fim, dia, PROCESSADOS / "diario" / dia.isoformat())
 
 
-def medir():
-    # A apuração sempre aponta para o snapshot fechado em 04/12 e nunca consulta a pasta do teste.
-    pasta = pasta_janela(TESTE)
-    manifesto = json.loads((pasta / "manifesto.json").read_text())
-    lotes = manifesto["lotes"]
-    conferir_cobertura(lotes, TESTE)
-    arquivos = [str(pasta / f"{l['lote']}.parquet") for l in lotes]
-    with conectar() as db:
-        db.read_parquet(arquivos).create_view("escutas")
-        por_dia = db.sql("""SELECT ouvido_utc::DATE AS dia, count(*) AS escutas, count(DISTINCT ouvinte) AS ouvintes
-                            FROM escutas GROUP BY dia ORDER BY dia""").fetchall()
-        if not por_dia or any(not INICIO <= dia < TESTE for dia, _, _ in por_dia):
-            raise ValueError("Datas inesperadas no snapshot")
-        db.sql("CREATE TEMP TABLE validacao AS SELECT DISTINCT ouvinte FROM escutas WHERE ouvido_utc >= ?",
-               params=[VALIDACAO])
-        cenarios = {}
-        for nome, corte in [("retrospectivo", False), ("disponivel_antes_da_validacao", True)]:
-            perfis = db.sql("""SELECT ouvinte, count(DISTINCT lower(nfc_normalize(artista))) AS artistas
-                               FROM escutas WHERE ouvido_utc < ? AND (NOT ? OR publicado_utc < ?)
-                               GROUP BY ouvinte""", params=[VALIDACAO, corte, meia_noite(VALIDACAO).replace(tzinfo=None)])
-            perfis.create_view("treino", replace=True)
-            linha = db.sql("""SELECT count(*) AS ouvintes_treino, count(v.ouvinte) AS retornaram,
-                                count(*) FILTER (WHERE t.artistas >= 3) AS treino_com_tres_artistas,
-                                count(v.ouvinte) FILTER (WHERE t.artistas >= 3) AS retornaram_com_tres_artistas
-                              FROM treino t LEFT JOIN validacao v USING (ouvinte)""")
-            r = dict(zip(linha.columns, linha.fetchall()[0]))
-            r["percentual_do_treino_que_retornou"] = round(100 * r["retornaram"] / r["ouvintes_treino"], 4) if r["ouvintes_treino"] else None
-            cenarios[nome] = r
-        resultado = dict(inicio_treino_utc=str(INICIO), dia_validacao_utc=str(VALIDACAO), fim_exclusivo_utc=str(TESTE),
-                         chave_ouvinte="ListenBrainz user_id", chave_contagem_artistas="nome do crédito, sem distinção de caixa e em Unicode NFC",
-                         ouvintes_validacao=db.sql("SELECT count(*) FROM validacao").fetchall()[0][0],
-                         dias=[dict(dia=str(d), escutas=n, ouvintes=u) for d, n, u in por_dia],
-                         cenarios=cenarios, lotes=[l["lote"] for l in lotes],
-                         escutas=sum(n for _, n, _ in por_dia))
-        assert resultado["escutas"] == sum(l["escutas"] for l in lotes)
-        saida = RESULTADOS / f"recorrencia-{VALIDACAO}.json"
-        with trava(RESULTADOS):
-            salvar_json(saida, resultado)
-        print(json.dumps(resultado, ensure_ascii=False, indent=2))
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("etapa", choices=["baixar", "organizar", "organizar-dia", "medir"])
+    parser.add_argument("etapa", choices=["baixar", "organizar", "organizar-dia"])
     parser.add_argument("--fim-exclusivo", type=date.fromisoformat, default=TESTE)
     args = parser.parse_args()
     if not INICIO < args.fim_exclusivo <= min(datetime.now(timezone.utc).date(), FIM_AGENDA):
@@ -194,7 +173,5 @@ if __name__ == "__main__":
         if args.fim_exclusivo < TESTE:
             parser.error("A primeira coleta diária fecha a validação de 03/12")
         organizar_dia(args.fim_exclusivo)
-    elif args.etapa == "organizar":
-        organizar(args.fim_exclusivo)
     else:
-        medir()
+        organizar(args.fim_exclusivo)

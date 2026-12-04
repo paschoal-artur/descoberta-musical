@@ -1,64 +1,57 @@
-# Rodar a coleta na máquina do colega
+# Hospedar na máquina do colega
 
-O GitHub guarda o código que a dupla compartilha. A máquina do colega roda o Airflow e guarda o banco do agendador, a senha local e os dados de escuta. O serviço pode funcionar durante todo o trabalho sem conta ou assinatura de Airflow. [Instalação local do Apache Airflow](https://airflow.apache.org/docs/apache-airflow/stable/start.html)
+O Airflow, o MLflow, a API e o React rodam na própria máquina. Basta uma instalação local de Docker com Compose. A conta do GitHub dá acesso ao código privado. A aplicação e o agendador têm funcionamento local.
 
-## Primeira instalação com Docker
+## Primeira instalação
 
-1. Aceite o convite para o [repositório privado da dupla](https://github.com/paschoal-artur/descoberta-musical) com sua própria conta do GitHub. No computador que hospedará a coleta, execute os comandos abaixo.
+Extraia o ZIP de entrega ou, com acesso ao repositório pessoal da dupla, clone o projeto. Abra um terminal na pasta que contém `compose.yaml`.
 
-   ```sh
-   git clone https://github.com/paschoal-artur/descoberta-musical.git
-   cd descoberta-musical
-   ```
+```sh
+docker compose version
+docker compose up -d --build
+docker compose ps
+```
 
-2. Confira se `docker compose version` funciona. Na pasta do projeto, execute `docker compose up -d --build`. A primeira execução instala o Python e as dependências dentro de uma imagem.
-3. Espere `docker compose ps` indicar `healthy`. Abra **http://127.0.0.1:8780** nessa máquina. O usuário é `dupla`. Consulte a senha criada ali com `docker compose exec airflow bin/airflow-local senha`.
-4. Para reproduzir a validação imediatamente, abra **coleta_listenbrainz → Trigger** e informe `{"fim_exclusivo":"2026-12-04"}` na configuração. Para a primeira execução via terminal, use o comando abaixo. A data lógica identifica a rodada do estudo. Ele pode ser usado também para reproduzir o trabalho depois do fim do cronograma.
+A instalação constrói as imagens, abre a interface e inicia a agenda. A primeira reprodução da validação transfere cerca de 4,27 GB de lotes e também ocupa espaço com as imagens, os Parquets e os bancos. Como margem para a semana e para o build, recomendamos reservar 20 GB livres. Mantenha a máquina ligada e acordada. Os dados e as execuções ficam em volumes do Docker.
+
+| Serviço | Endereço no host | O que esperar |
+|---|---|---|
+| React e FastAPI | [Lado B](http://127.0.0.1:8765) | Disponível com o binário incluído. A documentação da API fica em `/docs`. |
+| Airflow | [Painel de tarefas](http://127.0.0.1:8780) | Usuário `dupla`. A senha é gerada na primeira instalação. |
+| MLflow | [Experimentos](http://127.0.0.1:5055) | O serviço inicia após o Airflow estar saudável. As três rodadas e a publicação do campeão aparecem após a validação local. |
+
+```sh
+docker compose exec airflow bin/airflow-local senha
+```
+
+## Reproduzir a validação de 03/12
+
+A DAG está configurada com recuperação de datas agendadas. Para iniciar uma reprodução explicitamente, use o comando abaixo uma vez. Em nova rodada manual, escolha outro identificador e outra data lógica dentro do período do trabalho. A opção `fim_exclusivo` determina qual dia processar.
 
 ```sh
 docker compose exec airflow bin/airflow-local dags trigger coleta_listenbrainz \
   --logical-date 2026-12-04T12:00:00Z \
-  --run-id validacao_inicial \
+  --run-id validacao_do_colega \
   --conf '{"fim_exclusivo":"2026-12-04"}'
 ```
 
-5. No painel, acompanhe **baixar_lotes → preparar_parquet → transformar_e_testar → publicar_tabelas**. O download inicial para reproduzir a validação ocupa 4,27 GB. A saída publicada indica onde estão o banco aprovado e os resultados do dbt. Para consultar a primeira publicação no contêiner, rode `docker compose exec airflow cat dados/processados/dbt/2026-12-03/atual.json`.
+No painel, acompanhe as cinco tarefas, do download à avaliação. O teste de 04/12 foi agendado para **05/12 às 06h de Fortaleza**. Se o fornecedor atrasar os lotes, a tarefa de download tem três novas tentativas com intervalo de 15 minutos. Depois de esgotadas, abra o log, confira a disponibilidade do lote e use **Clear** na tarefa que falhou para permitir uma nova tentativa. O agendamento processa os dias encerrados até a manhã de 10/12. [Roteiro da dupla](Roteiro-de-validacao.md)
 
-O agendamento acompanha o prazo da disciplina. De **05 a 10/12/2026, às 06h de Fortaleza**, a execução trata o dia UTC anterior. O agendador recupera datas pendentes em sequência quando o host volta a funcionar. A rodada de 05/12 pode preparar as escutas de 04/12 depois que os lotes cobrirem o dia. A avaliação do modelo é posterior. Quando a instalação do colega estiver funcionando, a dupla pode pausar a DAG no painel da máquina antiga para manter um único agendador.
+## Atualização e acesso
+
+- Atualizar uma instalação clonada do GitHub: `git pull --ff-only` e `docker compose up -d --build`.
+- Pausar conservando os dados: `docker compose stop`. Voltar: `docker compose start`.
+- Diagnosticar a inicialização: `docker compose logs --tail 80 airflow servico mlflow`.
+- Consultar os modelos, testes e fluxo em Python nativo: [guia de coleta](Coleta-local.md).
+
+Os endereços acima se referem ao computador que hospeda os serviços. Para Artur acompanhar a máquina do colega via SSH autorizado, substitua o usuário e o endereço abaixo pelos dados fornecidos pelo colega.
+
+```sh
+ssh -N -L 8781:127.0.0.1:8780 -L 8766:127.0.0.1:8765 -L 5056:127.0.0.1:5055 usuario@endereco-do-colega
+```
+
+Com o túnel aberto, Artur acessa Airflow na porta 8781, Lado B na 8766 e MLflow na 5056, todas em `127.0.0.1`.
 
 ## Alertas por e-mail
 
-Com o serviço em funcionamento, execute os comandos abaixo no computador que hospeda o Airflow.
-
-```sh
-docker compose exec airflow bin/airflow-local alertas configurar
-docker compose exec airflow bin/airflow-local alertas testar
-docker compose exec airflow bin/airflow-local alertas status
-```
-
-Na instalação nativa, use os mesmos comandos a partir de `bin/airflow-local`. Informe servidor e porta SMTP do provedor pessoal, modo de criptografia (STARTTLS ou SSL), remetente autorizado, os dois destinatários separados por vírgula e, caso exigidos, usuário e senha de aplicativo. A senha é digitada sem eco e fica no volume privado do Airflow. O endereço do painel deve ser o que a dupla consegue abrir. Quem acessa pelo túnel SSH descrito adiante pode informar `http://127.0.0.1:8781`. Os dois integrantes devem conferir o recebimento da mensagem de teste.
-
-- **Lote atrasado ou download interrompido.** O Airflow tenta novamente até três vezes, com 15 minutos de intervalo. O e-mail de incidente sai se a execução terminar em falha.
-- **Teste de qualidade reprovado.** A DAG falha na mesma tentativa. A publicação fica bloqueada. O e-mail informa a tarefa, a execução, o horário e onde abrir o painel.
-- **SMTP indisponível.** O aviso fica na fila privada em `.airflow/alertas-email/`. Depois de corrigir o SMTP, rode `docker compose exec airflow bin/airflow-local alertas reenviar`. A próxima conclusão de DAG também tenta esvaziar a fila. Destinatários já aceitos pelo SMTP ficam registrados. O comando `status` mostra quantos avisos estão pendentes.
-- Esses alertas cobrem execuções que o Airflow consegue registrar. Durante uma queda de energia ou com a máquina desligada, o próprio host fica impossibilitado de enviar e-mail. [Callbacks do Airflow](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/logging-monitoring/callbacks.html)
-
-## Voltar depois
-
-- Para atualizar o código do GitHub, execute `git pull --ff-only` e `docker compose up -d --build`.
-- Para parar o serviço e guardar os dados, execute `docker compose stop`. Para voltar, execute `docker compose start`. Os volumes declarados em `compose.yaml` preservam os arquivos entre reinícios.
-- A máquina deve permanecer ligada e acordada no horário da execução. Configure o Docker para iniciar quando a máquina ligar se a dupla quiser retomar o agendamento após um reinício.
-
-## Acessar de outra máquina
-
-O painel abre em `127.0.0.1` na máquina que hospeda o Airflow. Se o colega habilitar SSH e conceder acesso, Artur pode abrir um túnel pela rede em que alcança a máquina dele. Substitua o usuário e o endereço no comando e deixe esse terminal aberto.
-
-```sh
-ssh -N -L 8781:127.0.0.1:8780 usuario@endereco-do-colega
-```
-
-No computador de Artur, abra **http://127.0.0.1:8781**. Esse endereço chega ao painel do colega e a porta 8780 continua livre para a cópia local de Artur.
-
-## Instalação com Python
-
-Em Linux ou Ubuntu no WSL2, a mesma coleta pode ser executada diretamente com Python 3.12, Bash e `flock`. O [guia da coleta](Coleta-local.md#reproduzir-na-máquina-da-dupla) contém os comandos de instalação. Use `bin/airflow-local iniciar` e deixe o terminal aberto. Nessa modalidade, os lotes e tabelas ficam diretamente na pasta do projeto.
+A dupla adiou a configuração de SMTP e dos destinatários. Por enquanto, confira o estado e os logs no Airflow. Uma execução que falhar pode deixar um aviso na fila local. Quando a dupla decidir ativar o canal, use `docker compose exec airflow bin/airflow-local alertas configurar` no host. Os comandos `alertas status` e `alertas testar` permitem verificar a fila e confirmar a entrega com os endereços escolhidos naquela ocasião.

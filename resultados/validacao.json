@@ -1,0 +1,32 @@
+{
+  "dia": "2026-12-03",
+  "fim_treino_exclusivo": "2026-12-03",
+  "catalogo": 2000,
+  "campeao": "cosseno",
+  "metodos": {
+    "popularidade": {
+      "ouvintes": 16377,
+      "acertos": 1346,
+      "hit_rate_5": 0.0821884350003053,
+      "artistas_recomendados": 21,
+      "cobertura_catalogo": 0.0105,
+      "vagas_completadas_por_popularidade": 0
+    },
+    "cosseno": {
+      "ouvintes": 16377,
+      "acertos": 2761,
+      "hit_rate_5": 0.16859009586615376,
+      "artistas_recomendados": 1608,
+      "cobertura_catalogo": 0.804,
+      "vagas_completadas_por_popularidade": 0
+    },
+    "svd": {
+      "ouvintes": 16377,
+      "acertos": 1824,
+      "hit_rate_5": 0.11137570983696647,
+      "artistas_recomendados": 1973,
+      "cobertura_catalogo": 0.9865,
+      "vagas_completadas_por_popularidade": 0
+    }
+  }
+}

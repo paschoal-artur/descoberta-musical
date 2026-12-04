@@ -1,0 +1,74 @@
+[
+  {
+    "lote": 2816,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2816-20261129-000003-incremental/listenbrainz-spark-dump-2816-20261129-000003-incremental.tar",
+    "sha256": "e2683799aae5f92d272d2c8aca90397bd2d7b121f3d480f32538497d9d9fa467",
+    "publicado_utc": "2026-11-29T00:55:27+00:00"
+  },
+  {
+    "lote": 2817,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2817-20261129-000003-incremental/listenbrainz-spark-dump-2817-20261129-000003-incremental.tar",
+    "sha256": "3966f8908485e32bbc4308ba1889257d580d158d2810808dc310b77bf3060799",
+    "publicado_utc": "2026-11-29T00:00:05+00:00"
+  },
+  {
+    "lote": 2818,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2818-20261130-000002-incremental/listenbrainz-spark-dump-2818-20261130-000002-incremental.tar",
+    "sha256": "da3993b8a9590be354deea6e1f5df200a051cd2dac5e2648a530405531233417",
+    "publicado_utc": "2026-11-30T01:20:52+00:00"
+  },
+  {
+    "lote": 2819,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2819-20261130-000003-incremental/listenbrainz-spark-dump-2819-20261130-000003-incremental.tar",
+    "sha256": "f9f041736de9ac06f83ec83e60c22e717d70a166f5df595bdf24f91a6a829f01",
+    "publicado_utc": "2026-11-30T00:00:10+00:00"
+  },
+  {
+    "lote": 2820,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2820-20261201-000003-incremental/listenbrainz-spark-dump-2820-20261201-000003-incremental.tar",
+    "sha256": "20cd1d36ab86816df0ad512821672c506cef6964a7ef03c29d07d8f09b80846d",
+    "publicado_utc": "2026-12-01T01:29:38+00:00"
+  },
+  {
+    "lote": 2821,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2821-20261201-000003-incremental/listenbrainz-spark-dump-2821-20261201-000003-incremental.tar",
+    "sha256": "f0647cc8cb67d1a7c1488911a39619e12271d50e74f1e471834bb8dc0a83d163",
+    "publicado_utc": "2026-12-01T00:00:10+00:00"
+  },
+  {
+    "lote": 2824,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2824-20261202-000003-incremental/listenbrainz-spark-dump-2824-20261202-000003-incremental.tar",
+    "sha256": "c6a79ecb1dd0d80e242dedf07a46771d205d9afcf6de2dff9f5d2dca638fba49",
+    "publicado_utc": "2026-12-02T01:28:57+00:00"
+  },
+  {
+    "lote": 2825,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2825-20261202-000003-incremental/listenbrainz-spark-dump-2825-20261202-000003-incremental.tar",
+    "sha256": "c1c12f8664ac7a69086f5ee1fd487c9c8d68beeafffa57b424c4c406fafe3e1f",
+    "publicado_utc": "2026-12-02T00:00:09+00:00"
+  },
+  {
+    "lote": 2826,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2826-20261203-000002-incremental/listenbrainz-spark-dump-2826-20261203-000002-incremental.tar",
+    "sha256": "93bab46bdf0bfec22a47a957bdc2ea1ebda9f8cc333e80a84ec65af893e0a45b",
+    "publicado_utc": "2026-12-03T02:18:28+00:00"
+  },
+  {
+    "lote": 2827,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2827-20261203-000003-incremental/listenbrainz-spark-dump-2827-20261203-000003-incremental.tar",
+    "sha256": "27ed3940c85fabf01fa9d82a6c755a137a9d7fee066c2ff346996519f84972cc",
+    "publicado_utc": "2026-12-03T00:00:12+00:00"
+  },
+  {
+    "lote": 2828,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2828-20261204-000003-incremental/listenbrainz-spark-dump-2828-20261204-000003-incremental.tar",
+    "sha256": "9b8c6b21d2f4245452ca3d382f18bdcc73ae5e8c6eb1e98b213d7fddf502266d",
+    "publicado_utc": "2026-12-04T01:36:51+00:00"
+  },
+  {
+    "lote": 2829,
+    "url": "https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2829-20261204-000003-incremental/listenbrainz-spark-dump-2829-20261204-000003-incremental.tar",
+    "sha256": "e8282024490cd3825ef4d5939c56a4633368918c694c3136401193883d59a941",
+    "publicado_utc": "2026-12-04T00:00:08+00:00"
+  }
+]

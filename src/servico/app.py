@@ -1,0 +1,82 @@
+"""API do recomendador e distribuição da interface React no mesmo endereço."""
+import hashlib
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import joblib
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.modelos.recomendador import busca_normalizada, explicar
+
+RAIZ = Path(__file__).resolve().parents[2]
+
+
+class Escolhas(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artistas: list[str] = Field(min_length=3, max_length=3)
+
+
+def criar_app(pasta_modelos=RAIZ / "modelos", resultados=RAIZ / "resultados", interface=RAIZ / "frontend/dist"):
+    @asynccontextmanager
+    async def iniciar(app):
+        selecao = json.loads((pasta_modelos / "selecao.json").read_text())
+        arq = pasta_modelos / selecao["arquivo"]
+        with arq.open("rb") as fd:
+            if hashlib.file_digest(fd, "sha256").hexdigest() != selecao["sha256"]:
+                raise RuntimeError("Falha ao conferir o modelo publicado")
+        modelo = joblib.load(arq)
+        app.state.modelo = modelo
+        app.state.selecao = selecao
+        app.state.por_id = {v: i for i, v in enumerate(modelo["ids"])}
+        app.state.busca = [busca_normalizada(n) for n in modelo["nomes"]]
+        yield
+
+    app = FastAPI(title="Lado B · Descoberta musical", version="1.0", lifespan=iniciar)
+
+    @app.get("/saude")
+    def saude():
+        return {"estado": "pronto", "metodo": app.state.modelo["metodo"],
+                "artistas": len(app.state.modelo["ids"]), "versao": app.state.selecao["sha256"][:12]}
+
+    @app.get("/artistas")
+    def artistas(q: str = Query("", max_length=200), limite: int = Query(8, ge=1, le=30)):
+        chave = busca_normalizada(q)
+        indices = [i for i, nome in enumerate(app.state.busca) if chave in nome]
+        if chave:
+            indices.sort(key=lambda i: (app.state.busca[i] != chave, not app.state.busca[i].startswith(chave), i))
+        modelo = app.state.modelo
+        return [{"id": modelo["ids"][i], "nome": modelo["nomes"][i]} for i in indices[:limite]]
+
+    @app.post("/recomendacoes")
+    def recomendar(escolhas: Escolhas):
+        if len(set(escolhas.artistas)) != 3:
+            raise HTTPException(422, "Escolha três artistas diferentes.")
+        if any(artista not in app.state.por_id for artista in escolhas.artistas):
+            raise HTTPException(422, "Escolha artistas que aparecem na busca do catálogo.")
+        sementes = [app.state.por_id[nome] for nome in escolhas.artistas]
+        return {"metodo": app.state.modelo["metodo"], "versao": app.state.selecao["sha256"][:12],
+                "sugestoes": explicar(app.state.modelo, sementes)}
+
+    @app.get("/experimento")
+    def experimento():
+        tabela = resultados / "validacao.json"
+        referencia = tabela if tabela.is_file() else RAIZ / "resultados-base/validacao.json"
+        validacao = json.loads(referencia.read_text())
+        teste = None
+        caminho = resultados / "teste.json"
+        if caminho.is_file():
+            dados = json.loads(caminho.read_text())
+            if dados["sha256"] == app.state.selecao["sha256"]:
+                teste = dados
+        return {"validacao": validacao, "teste": teste, "dia_teste": "2026-12-04"}
+
+    if interface.is_dir():
+        app.mount("/", StaticFiles(directory=interface, html=True), name="react")
+    return app
+
+
+app = criar_app(resultados=Path(os.environ.get("LADO_B_RESULTADOS", RAIZ / "resultados")))

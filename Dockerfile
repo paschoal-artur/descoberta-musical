@@ -1,21 +1,40 @@
-FROM python:3.12-slim-bookworm
+FROM node:24-bookworm-slim AS interface
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
 
+FROM python:3.12-slim-bookworm AS base
 WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN useradd --create-home --uid 10001 dupla
+COPY src/ src/
+COPY --chown=dupla:dupla modelos/ modelos/
+COPY resultados/validacao.json resultados-base/validacao.json
+RUN mkdir -p resultados && chown dupla:dupla resultados
+
+FROM base AS airflow
 RUN apt-get update && apt-get install -y --no-install-recommends util-linux \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 10001 dupla
-COPY config/ /app/config/
-RUN python -m venv /app/.venv \
-    && /app/.venv/bin/pip install --no-cache-dir \
-        -c config/airflow-constraints-3.12.txt -r config/requirements-coleta.txt
-RUN python -m venv /app/.venv-dbt \
-    && /app/.venv-dbt/bin/pip install --no-cache-dir -r config/requirements-dbt.txt
+    && rm -rf /var/lib/apt/lists/*
+COPY config/ config/
+RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir \
+    -c config/airflow-constraints-3.12.txt -r config/requirements-coleta.txt
+RUN python -m venv .venv-dbt && .venv-dbt/bin/pip install --no-cache-dir -r config/requirements-dbt.txt
+RUN python -m venv .venv-modelos && .venv-modelos/bin/pip install --no-cache-dir -r config/requirements-modelos.txt
 COPY dbt/ dbt/
 COPY bin/ bin/
 COPY dags/ dags/
-COPY src/dados/ src/dados/
-RUN mkdir -p .airflow dados/brutos dados/processados resultados \
-    && chown dupla:dupla .airflow dados/brutos dados/processados resultados \
+COPY tests/ tests/
+RUN mkdir -p .airflow dados/brutos dados/processados modelos/mlflow mlruns \
+    && chown -R dupla:dupla .airflow dados modelos mlruns \
     && chmod 700 .airflow
 USER dupla
 CMD ["/app/bin/airflow-local", "iniciar"]
+
+FROM base AS servico
+COPY config/requirements-servico.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements-servico.txt
+COPY --from=interface /web/dist frontend/dist
+USER dupla
+CMD ["uvicorn", "src.servico.app:app", "--host", "0.0.0.0", "--port", "8765"]

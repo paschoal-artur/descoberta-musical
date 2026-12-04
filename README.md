@@ -1,70 +1,61 @@
-# Descoberta musical com três artistas
+# Lado B · Descoberta musical
 
-Este é o trabalho final em dupla de Engenharia de Sistemas Inteligentes da UFC. A pessoa escolherá três artistas e receberá cinco sugestões. Vamos medir se a personalização acerta mais descobertas do que indicar os cinco artistas mais populares.
+Escolha três artistas e receba cinco sugestões. O Lado B usa os hábitos de escuta do ListenBrainz para identificar artistas com público em comum. A aba **Experimento** mostra como a dupla avaliou essas recomendações.
 
-## O que já funciona
+## Abrir na máquina da dupla
 
-Às **06h de Fortaleza**, o Airflow coleta o último dia UTC encerrado. O Python baixa os lotes do ListenBrainz, verifica os arquivos e prepara o Parquet. O Airflow chama `dbt build` e publica o banco DuckDB quando os testes passam. Uma falha definitiva gera um aviso para os dois e-mails configurados no host da dupla.
-
-```mermaid
-flowchart LR
-  A[Baixar lotes] --> B[Preparar Parquet do dia]
-  B --> C[Rodar SQL e testes do dbt]
-  C -->|Aprovado| D[Publicar tabelas]
-  C -. Falha .-> E[E-mail para a dupla]
-```
-
-O treino do experimento usa 29/11 a 02/12. A validação usa 03/12 e o teste usa 04/12 depois do fechamento, sempre em UTC. Novas partições diárias ficam separadas do histórico usado na validação. O treinamento dos recomendadores, a API e a interface em React são as próximas entregas. [Coleta e instalação nativa](docs/Coleta-local.md) · [Configurar os alertas](docs/Hospedagem.md#alertas-por-e-mail)
-
-## Rodar o Airflow na máquina do colega
-
-Com Docker e o plugin Compose instalados, abra um terminal na raiz desta cópia e execute os comandos abaixo.
+Com o Docker em execução, abra um terminal na pasta que contém `compose.yaml` e execute:
 
 ```sh
 docker compose up -d --build
-docker compose ps
 ```
 
-Abra **http://127.0.0.1:8780** nessa máquina. O usuário é `dupla`. Depois que o serviço estiver pronto, consulte a senha gerada nessa instalação com `docker compose exec airflow bin/airflow-local senha`. O agendador precisa da máquina ligada e acordada, com Docker ativo e internet para baixar os lotes. [Primeira coleta, reprodução e acesso da dupla](docs/Hospedagem.md)
-
-## Onde trabalhar
-
-| Local | Conteúdo |
+| Onde abrir | O que fazer |
 |---|---|
-| `compose.yaml`, `Dockerfile`, `bin/`, `config/` | Inicialização do serviço e versões das dependências. |
-| `dags/` | Ordem e horários das tarefas do Airflow. |
-| `src/dados/` | Download, conferência dos arquivos, preparação e contagem. |
-| `dados/amostras/` | Pequena amostra compartilhada para explorar o formato. |
-| `dados/brutos/` e `dados/processados/` | Arquivos grandes criados na máquina que faz a coleta. Com Compose, ficam em volumes locais. |
-| `resultados/` | Relatório agregado de validação que a dupla pode comparar entre máquinas. |
-| `docs/` | [Plano e divisão da dupla](docs/Plano-de-execucao.md), [enunciado](docs/TrabalhoFinal.pdf) e guias. |
+| [Lado B](http://127.0.0.1:8765) | Buscar três artistas, pedir as indicações e consultar os resultados. O projeto inclui o modelo treinado. |
+| [API interativa](http://127.0.0.1:8765/docs) | Enviar os mesmos três IDs recebidos na busca e inspecionar a resposta. |
+| [Airflow](http://127.0.0.1:8780) | Acompanhar as tarefas da DAG `coleta_listenbrainz`. O usuário é `dupla`. A senha dessa instalação aparece com `docker compose exec airflow bin/airflow-local senha`. |
+| [MLflow](http://127.0.0.1:5055) | Abrir o experimento **Descoberta musical** depois da primeira validação no host. Comparar as métricas e localizar o binário do campeão. |
 
-## Tabelas do dbt
+O serviço de recomendações abre assim que a imagem fica pronta. A coleta e a reprodução do experimento rodam em segundo plano. Para verificar a instalação, siga o [roteiro do colega](docs/Roteiro-de-validacao.md). Para instalar, reiniciar ou acessar a máquina por SSH, use o [guia de hospedagem](docs/Hospedagem.md).
 
-- `escutas_treino` reúne escutas cujo horário e cuja publicação são anteriores ao início da validação.
-- `perfil_ouvinte_artista` conta essas escutas por par de ouvinte e artista. É a entrada para o futuro recomendador.
-- `resumo_diario` confere a partição do dia com o manifesto da coleta. O relatório histórico de recorrência pode ser consultado sob demanda nos [resultados da primeira coleta](resultados/recorrencia-2026-12-03.json).
+## Como funciona
 
-Os modelos e os testes estão em [dbt](dbt). O arquivo `dados/processados/dbt/AAAA-MM-DD/atual.json` aponta para o banco aprovado daquele dia e para os resultados dos testes. [Como funciona o dbt build](https://docs.getdbt.com/reference/commands/build)
-
-## Primeira amostra exploratória
-
-A [amostra do projeto](dados/amostras/amostra-2826.jsonl) contém as **primeiras 10.000 escutas** do arquivo `listens/0.listens` no lote incremental 2826, publicado em 03/12/2026. A extração leu os primeiros 4 MiB do arquivo compactado. Cada linha preserva o horário da escuta em segundos Unix e o nome do artista como veio da fonte. O campo `ouvinte` é um número atribuído por ordem de aparição e identifica uma conta apenas dentro desta amostra. Para cruzar lotes, a preparação terá de usar uma chave estável. [Lote original e arquivos de verificação](https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/listenbrainz-dump-2826-20261203-000002-incremental/) · [Documentação dos lotes](https://listenbrainz.readthedocs.io/en/latest/users/listenbrainz-dumps.html)
-
-| Observação na amostra | Resultado |
-|---|---:|
-| Contas distintas | 680 |
-| Nomes distintos nos créditos de artista | 2.105 |
-| Pares distintos de ouvinte e nome de artista | 2.339 |
-| Contas com pelo menos três nomes de artista | 74 |
-| Escutas das duas contas mais ativas | 7.282 |
-
-Para reproduzir a tabela, execute na pasta do projeto, com Python 3:
-
-```sh
-python3 src/dados/conferir_amostra.py
+```mermaid
+flowchart TD
+    A["Airflow · a cada manhã"] --> B["Python baixa os lotes públicos e verifica o SHA-256"]
+    B --> C["Python seleciona as escutas e grava Parquet"]
+    C --> D["Airflow executa dbt build no DuckDB"]
+    D -->|9 testes aprovados| E["Publica as tabelas da data"]
+    D -->|Falha| F["DAG falha e bloqueia a publicação"]
+    E --> V["03/12 · compara três métodos e seleciona o campeão"]
+    E --> T["04/12 · avalia o campeão já congelado"]
+    V --> M["MLflow registra métricas e binário joblib"]
+    M --> S["FastAPI carrega o binário"]
+    S --> R["React apresenta cinco sugestões"]
+    T --> H["Resultado exibido na aba Experimento"]
 ```
 
-Por exemplo, duas contas aparecem tanto no público de BTS quanto no de Agust D. É possível identificar esse vínculo mesmo sem informações sobre gênero musical. Duas pessoas ainda são uma evidência fraca para indicar o artista a alguém. Um lote maior permitirá exigir um número mínimo de ouvintes em comum e testar se a associação persiste.
+## Resultado observado
 
-A ordem das linhas acompanha o **envio** dos registros. Este lote de dezembro contém inclusive escutas de 2015. Os primeiros registros servem para testar a leitura e entender a concentração por conta. A seleção para treinar o modelo precisa abranger vários dias e preservar um histórico coerente para cada pessoa.
+O treino abrange **29/11 a 02/12/2026**. Na validação de **03/12**, os três métodos fizeram cinco sugestões para os mesmos **16.377 ouvintes**. Um acerto significa que ao menos uma sugestão apareceu nas escutas do dia e era nova no histórico observado daquela pessoa.
+
+| Método | Ouvintes com acerto | Hit Rate@5 | Artistas diferentes indicados |
+|---|---:|---:|---:|
+| Popularidade | 1.346 | 8,22% | 21 |
+| Similaridade de cosseno | 2.761 | **16,86%** | 1.608 |
+| SVD | 1.824 | 11,14% | 1.973 |
+
+O cosseno acertou para 1.415 ouvintes a mais que a popularidade. O teste de **04/12** usa exatamente o binário selecionado. A execução de **05/12 às 06h de Fortaleza** calcula o resultado quando os lotes públicos cobrem o dia inteiro. A interface lê o resultado publicado pelo Airflow. [Validação completa](resultados/validacao.json) · [Critérios, suposições e cronograma](docs/Plano-de-execucao.md)
+
+## Onde está cada parte
+
+| Diretório | Conteúdo |
+|---|---|
+| `dags/`, `bin/`, `config/` | Rotina do Airflow, comandos de inicialização, versões das dependências e lista dos lotes fixos. |
+| `src/dados/`, `dbt/` | Ingestão em Python, transformações SQL, esquema YAML e testes de dados. Os lotes grandes e bancos são gerados no host. |
+| `src/modelos/`, `modelos/` | Treinamento, avaliação, regra de recomendação, binário e identificação do campeão. |
+| `src/servico/`, `frontend/` | API FastAPI, aplicação React e recursos visuais locais. |
+| `resultados/`, `tests/`, `docs/` | Resultados verificáveis, testes automatizados e material para reprodução e arguição. |
+
+[Coleta e arquivos do dbt](docs/Coleta-local.md) · [Demonstração de falha](docs/Demonstrar-falha.md) · [Enunciado da disciplina](docs/TrabalhoFinal.pdf)

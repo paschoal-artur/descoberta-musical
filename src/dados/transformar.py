@@ -24,11 +24,14 @@ def construir(fim, versao):
     particao = PROCESSADOS / "diario" / str(dia)
     manifesto = json.loads((particao / "manifesto.json").read_text())
     variaveis = {"dia_coleta": str(dia), "escutas_no_manifesto": sum(l["escutas"] for l in manifesto["lotes"])}
+    historico = pasta_janela(TESTE)
+    lotes_treino = json.loads((historico / "manifesto.json").read_text())["lotes"]
+    variaveis["arquivos_treino"] = [str(historico / f"{linha['lote']}.parquet") for linha in lotes_treino]
+    variaveis["arquivos_dia"] = [str(particao / f"{linha['lote']}.parquet") for linha in manifesto["lotes"]]
     projeto = RAIZ / "dbt"
     ambiente = dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false",
                     DBT_LOG_PATH=str(pasta / "logs"), DBT_TARGET_PATH=str(pasta / "target"),
-                    BANCO_DBT=str(pasta / "musica.duckdb"), PARQUET_DO_DIA=str(particao / "*.parquet"),
-                    ESCUTAS_PARQUET=str(pasta_janela(TESTE) / "*.parquet"))
+                    BANCO_DBT=str(pasta / "musica.duckdb"))
     subprocess.run([str(RAIZ / ".venv-dbt/bin/dbt"), "build", "--project-dir", str(projeto),
                     "--profiles-dir", str(projeto), "--vars", json.dumps(variaveis)],
                    cwd=pasta, env=ambiente, check=True)

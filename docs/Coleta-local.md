@@ -1,30 +1,57 @@
-# Coleta diária com Airflow e dbt
+# Como o Airflow executa o dbt e o modelo
 
-A rotina diária lê um dia UTC encerrado por execução. As datas automáticas vão de 05 a 10/12, às 06h de Fortaleza. No painel, 05/12 corresponde ao processamento das escutas de 04/12. Lotes podem chegar depois da meia-noite. Se a cobertura estiver incompleta, a tarefa de download tenta novamente. A janela de treino e a data de validação ficam fixas para a comparação de modelos.
+A DAG `coleta_listenbrainz` processa **um dia UTC encerrado por execução**. A rodada de 04/12 prepara 03/12 e reproduz a validação. A de 05/12 prepara 04/12 e avalia o campeão congelado. As rodadas seguintes, até 10/12, atualizam as tabelas diárias. O horário do agendamento é 09h UTC, equivalente a 06h de Fortaleza.
 
-| Tarefa no Airflow | O que executa | Saída na máquina que hospeda a coleta |
+| Tarefa no painel | O que ela faz | Resultado |
 |---|---|---|
-| `baixar_lotes` | Consulta o índice, verifica SHA-256 e cobertura do intervalo pelos lotes. | `dados/brutos/listenbrainz/<lote>/` |
-| `preparar_parquet` | Prepara o histórico congelado e a partição do dia UTC. Inclui os lotes disponíveis até o fechamento da partição na manhã seguinte. | `dados/processados/diario/AAAA-MM-DD/` e o histórico que termina em 04/12 exclusivo |
-| `transformar_e_testar` | Executa `dbt build` em uma versão nova do banco. Os arquivos SQL e YAML ficam em `dbt/`. | Banco DuckDB e `target/run_results.json` por tentativa |
-| `publicar_tabelas` | Atualiza a referência à versão aprovada somente após o sucesso do dbt. | `dados/processados/dbt/AAAA-MM-DD/atual.json` |
+| `baixar_lotes` | Python recupera os arquivos incrementais do ListenBrainz, verifica SHA-256 e confere os intervalos de envio. Reutiliza arquivos íntegros. | TARs e metadados em `dados/brutos/listenbrainz/`. |
+| `preparar_parquet` | Separa os eventos por data de escuta. Grava a lista de lotes da partição. Uma nova tentativa usa a mesma lista já publicada. | Histórico de treino/validação e partição em `dados/processados/diario/AAAA-MM-DD/`. |
+| `transformar_e_testar` | Chama `dbt build` em um DuckDB separado para a tentativa. | Três tabelas e relatório `target/run_results.json`. |
+| `publicar_tabelas` | Confere a aprovação e troca a referência do dia para a nova versão. | `dados/processados/dbt/AAAA-MM-DD/atual.json`. |
+| `avaliar_modelo` | Na validação, treina e compara os três candidatos. No teste, carrega o campeão identificado pelo hash. Nos outros dias a etapa fica em `skipped`. | Métricas em JSON, execuções no MLflow e binário do campeão. |
 
-O corte da validação é 03/12 às 00h UTC. O treino usa tanto o horário da escuta quanto o de publicação do lote. Uma escuta de 02/12 só publicada em 03/12 fica fora desse treino. A tabela diária trata cada novo dia encerrado. A avaliação do teste de 04/12 é uma etapa posterior da modelagem.
+## O que cada arquivo do dbt faz
+
+O Airflow decide **quando** executar as tarefas e se a próxima pode começar. O dbt recebe os Parquets do manifesto e decide **em que ordem** executar os modelos SQL e seus testes no DuckDB.
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `dags/coleta_listenbrainz.py` e `src/dados/transformar.py` | A tarefa do Airflow chama o executável do dbt com o banco, os arquivos e o dia daquela execução. Um retorno de erro do dbt faz a tarefa falhar. |
+| `dbt/dbt_project.yml` e `dbt/profiles.yml` | Definem o projeto, as datas de treino, a materialização como tabelas e a conexão com o DuckDB da tentativa. |
+| `dbt/models/escutas_treino.sql` | Seleciona as escutas ouvidas e publicadas antes do corte. |
+| `dbt/models/perfil_ouvinte_artista.sql` | Usa `ref('escutas_treino')` para contar as escutas de cada ouvinte por artista. Essa dependência faz o dbt esperar pela tabela anterior. |
+| `dbt/models/resumo_diario.sql` | Calcula o volume e os limites de horário do dia processado. |
+| `dbt/models/schema.yml` | Declara os seis testes de campos obrigatórios. |
+| `dbt/tests/` | Três consultas verificam se o treino respeita o corte, se cada par ouvinte/artista é único e se o total diário confere com o manifesto. Cada consulta deve devolver zero violações. |
+
+Se um teste falha, a DAG falha. O banco anterior continua publicado, a etapa de modelagem fica bloqueada e a dupla pode abrir no painel o log da consulta reprovada. [Demonstração](Demonstrar-falha.md)
 
 ## Reproduzir na máquina da dupla
 
-Em Linux ou Ubuntu no WSL2, com Python 3.12, Bash e `flock`, execute na raiz do projeto.
+O caminho mais curto é o [Docker Compose](Hospedagem.md). Para uma instalação nativa, use Linux ou WSL2 com Python 3.12, Bash, `flock` e Node 22.12+ ou 24 com npm. Na raiz do projeto, execute:
 
 ```sh
 python3.12 -m venv .venv
 .venv/bin/pip install -c config/airflow-constraints-3.12.txt -r config/requirements-coleta.txt
 python3.12 -m venv .venv-dbt
 .venv-dbt/bin/pip install -r config/requirements-dbt.txt
+python3.12 -m venv .venv-modelos
+.venv-modelos/bin/pip install -r config/requirements-modelos.txt
+(cd frontend && npm ci && npm run build)
 bin/airflow-local iniciar
 ```
 
-Abra **http://127.0.0.1:8780**, entre como `dupla` e consulte a senha em outro terminal com `bin/airflow-local senha`. No painel, use **Trigger** com `{"fim_exclusivo":"2026-12-04"}` para processar 03/12. A data informada é a primeira que deve ficar de fora. Para usar Docker, instalar os alertas por e-mail ou abrir o painel do colega, siga o [guia de hospedagem](Hospedagem.md).
+Deixe o Airflow em um terminal. Em outro, na mesma pasta, inicie a interface e a API:
 
-A primeira exploração está preservada em [resultados](../resultados/recorrencia-2026-12-03.json). Para reproduzir aquela consulta pontual, a dupla pode executar `.venv/bin/python src/dados/coleta.py medir` depois de preparar a janela da validação.
+```sh
+.venv-modelos/bin/python -m uvicorn src.servico.app:app --host 127.0.0.1 --port 8765
+```
 
-Para a apresentação, a dupla pode provocar uma violação de corte temporal em uma cópia isolada e conferir a falha no painel. [Roteiro da demonstração](Demonstrar-falha.md)
+Para abrir o painel de experimentos, execute em um terceiro terminal:
+
+```sh
+mkdir -p modelos/mlflow
+.venv-modelos/bin/mlflow server --backend-store-uri "sqlite:///$PWD/modelos/mlflow/experimentos.db" --host 127.0.0.1 --port 5055 --workers 1
+```
+
+Os três endereços e o roteiro do avaliador estão no [README](../README.md).

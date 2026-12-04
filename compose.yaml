@@ -1,7 +1,10 @@
 name: descoberta-musical
 services:
   airflow:
-    build: .
+    build:
+      context: .
+      target: airflow
+    image: descoberta-musical-airflow:local
     init: true
     restart: unless-stopped
     environment:
@@ -13,6 +16,7 @@ services:
       - lotes:/app/dados/brutos
       - tabelas:/app/dados/processados
       - resultados:/app/resultados
+      - modelos:/app/modelos
     healthcheck:
       test:
         - CMD
@@ -27,7 +31,39 @@ services:
       timeout: 8s
       start_period: 90s
       retries: 3
+  servico:
+    build:
+      context: .
+      target: servico
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - resultados:/app/resultados:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/saude', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+  mlflow:
+    image: descoberta-musical-airflow:local
+    pull_policy: never
+    depends_on:
+      airflow:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    working_dir: /app/modelos
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    command: ["/app/.venv-modelos/bin/mlflow", "server", "--backend-store-uri", "sqlite:////app/modelos/mlflow/experimentos.db", "--host", "0.0.0.0", "--port", "5055", "--workers", "1"]
+    ports:
+      - "127.0.0.1:5055:5055"
+    volumes:
+      - modelos:/app/modelos
 volumes:
+  modelos:
   airflow-local:
   lotes:
   tabelas:

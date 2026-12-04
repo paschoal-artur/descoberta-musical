@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pendulum
+from airflow.sdk.exceptions import AirflowSkipException
 from airflow.sdk import dag, get_current_context, task
 from airflow.timetables.trigger import CronTriggerTimetable
 
@@ -27,11 +28,11 @@ def reenviar_pendencias(contexto):
 
 
 @dag(dag_id="coleta_listenbrainz", schedule=CronTriggerTimetable("0 9 * * *", timezone="UTC"),
-     start_date=pendulum.datetime(2026, 12, 4, 10, tz="UTC"),
+     start_date=pendulum.datetime(2026, 12, 4, 9, tz="UTC"),
      end_date=pendulum.datetime(2026, 12, 10, 23, tz="UTC"),
      catchup=True, is_paused_upon_creation=False, max_active_runs=1,
      on_failure_callback=avisar_falha, on_success_callback=reenviar_pendencias,
-     tags=["musica", "coleta", "dbt"])
+     tags=["musica", "coleta", "dbt", "modelagem"])
 def coleta_listenbrainz():
     @task(retries=3, retry_delay=timedelta(minutes=15))
     def baixar_lotes():
@@ -58,8 +59,21 @@ def coleta_listenbrainz():
     @task
     def publicar_tabelas(candidato):
         executar("transformar.py", "publicar", candidato["fim"], candidato["versao"])
+        return candidato["fim"]
 
-    publicar_tabelas(transformar_e_testar(preparar_parquet(baixar_lotes())))
+    @task
+    def avaliar_modelo(fim):
+        dia = date.fromisoformat(fim) - timedelta(days=1)
+        fases = {date(2026, 12, 3): "validar", date(2026, 12, 4): "testar"}
+        if dia not in fases:
+            raise AirflowSkipException(f"Coleta diária publicada. {dia} está fora do experimento.")
+        raiz = Path(os.environ["AIRFLOW_HOME"]).parent
+        ambiente = dict(os.environ, OPENBLAS_NUM_THREADS="2", OMP_NUM_THREADS="2",
+                        MKL_NUM_THREADS="2", MLFLOW_DISABLE_TELEMETRY="true")
+        subprocess.run([str(raiz / ".venv-modelos/bin/python"), "-m", "src.modelos.pipeline", fases[dia]],
+                       cwd=raiz, env=ambiente, check=True)
+
+    avaliar_modelo(publicar_tabelas(transformar_e_testar(preparar_parquet(baixar_lotes()))))
 
 
 coleta_listenbrainz()

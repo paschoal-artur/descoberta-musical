@@ -1,76 +1,55 @@
-# Plano de execução de descoberta musical
+# Plano e resultados do trabalho
 
-## O que vamos entregar
+**Pergunta do projeto.** Conhecer três artistas de que uma pessoa gosta permite indicar outros cinco que ela escutará? Para comparar as recomendações com uma alternativa simples, o estudo usa cinco artistas populares como referência. A unidade de avaliação é o ouvinte.
 
-A pessoa escolhe três artistas e recebe cinco sugestões em uma tela feita em **React**. A pergunta do trabalho é simples: conhecer o gosto dessa pessoa ajuda a indicar artistas que ela vai ouvir pela primeira vez? Vamos comparar o resultado com uma lista dos cinco artistas mais populares.
+## O recorte dos dados
 
-**Onde estamos em 04/12.** A coleta e os testes do dbt estão implementados. A execução manual do dia 03/12 usa os lotes já disponíveis. A rotina automática prepara um dia por vez, às 06h de Fortaleza, durante a semana de entrega.
+Os lotes públicos incrementais do ListenBrainz contêm eventos de escuta com horário, ID de ouvinte e nome do artista. Isso permite aprender afinidades e depois verificar se uma recomendação coincidiu com uma escuta futura. Os 12 arquivos do histórico somaram 7.384.346 escutas dentro da janela até o fim de 03/12. Seus endereços e hashes estão versionados para a dupla reproduzir o recorte. [Lista dos arquivos](../config/lotes-validacao.json) · [Fonte pública](https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/)
 
-## Como a coleta funciona
-
-1. O Airflow consulta o índice público do ListenBrainz, baixa os arquivos novos e confere a integridade dos lotes.
-2. O Python seleciona as escutas do dia UTC fechado e grava Parquet. O histórico do experimento fica em uma janela própria.
-3. O Airflow executa o dbt. O DuckDB constrói as tabelas e os testes conferem datas, campos obrigatórios, pares únicos e o total diário.
-4. A DAG publica a versão aprovada. Uma falha definitiva entra na fila de e-mails da dupla. [Configuração e reenvio de alertas](Hospedagem.md#alertas-por-e-mail)
-
-
-## Quatro dias de treino, um de validação e um de teste
-
-Vamos usar a **data em que a música foi ouvida**, com dias de 00h a 00h em UTC. O lote registra quando os dados chegaram ao ListenBrainz. Uma escuta antiga pode chegar hoje, por isso também guardamos o lote e sua disponibilidade. Um registro recebido depois do corte fica fora do histórico usado para gerar aquela recomendação. [Como o ListenBrainz organiza as escutas](https://listenbrainz.readthedocs.io/en/latest/users/listenbrainz-dumps.html)
-
-| Etapa | Exemplo com 04/12/2026 como dia de teste | Para que serve |
+| Etapa | Dias UTC, em 2026 | Decisão |
 |---|---|---|
-| Treino | 29 e 30/11, 01 e 02/12 | Aprender quais artistas costumam ser ouvidos pelas mesmas pessoas. |
-| Validação | 03/12 | Comparar os métodos e escolher as configurações olhando as escutas desse dia. |
-| Teste | 04/12 | Com a escolha já fechada, gerar as listas a partir do histórico anterior e conferir o resultado nas escutas do dia 04. |
+| Treino | 29/11 a 02/12 | Aceitar apenas eventos ouvidos e disponíveis para download antes de 03/12 às 00h UTC. Assim, uma escuta antiga publicada com atraso fica fora do treino. |
+| Validação | 03/12 | Comparar os três métodos na mesma população. Selecionar o maior Hit Rate@5. Em empate, a ordem predefinida é popularidade, cosseno e SVD. |
+| Teste final | 04/12 | Manter o mesmo catálogo, perfis, regra de pontuação e binário selecionado. Avaliar uma vez que os dados do dia estejam completos. |
 
-**Podemos usar hoje para o teste.** Podemos reservar 04/12 agora e apurar o dia inteiro depois que ele terminar e os lotes correspondentes estiverem disponíveis, a partir de 05/12. Para o teste retrospectivo, o modelo escolhido pode ser treinado novamente com os cinco dias anteriores. Os resultados de 04/12 ficam reservados para a avaliação final. Se quatro dias derem poucos ouvintes recorrentes, a dupla decide na validação se amplia apenas o histórico de treino. Um dia de teste mede o desempenho naquele dia.
+**Preparação.** O Python confere a integridade dos arquivos e a cobertura temporal dos lotes e gera o Parquet. O dbt normaliza espaços, caixa e Unicode dos nomes e cria o perfil de cada ouvinte. O ID do ouvinte aparece só na preparação e na avaliação. O binário servido contém nomes, públicos e relações agregadas entre artistas.
 
-## Como saber se uma sugestão foi boa
+**Catálogo.** O treino possui 38.654 ouvintes no levantamento inicial. Selecionamos até 2.000 artistas por número de ouvintes distintos, exigindo pelo menos cinco ouvintes por artista. Isso permite calcular e servir as relações entre todos os pares em CPU e limita o efeito de nomes raros. Artistas com o mesmo nome podem ser agrupados e variações de grafia ainda podem dividir um artista.
 
-**Três listas para comparar.** A primeira traz os artistas com mais ouvintes. A segunda procura artistas com público em comum com os três escolhidos, usando similaridade de cosseno. A terceira aprende padrões de gosto de vários ouvintes com um método chamado SVD. Uma pessoa conta uma vez por artista na tabela de públicos.
+**Quem entra na avaliação.** Cada pessoa precisa ter três artistas no catálogo durante o treino, pelo menos cinco artistas disponíveis para recomendar e alguma escuta no dia avaliado. Os três artistas mais ouvidos formam a entrada. Em empate usamos a ordem alfabética. Excluímos das sugestões todos os artistas observados no histórico daquela pessoa. Quem escuta apenas conhecidos ou artistas fora do catálogo continua no denominador e conta como erro. Na interface, a pessoa informa somente três nomes, então a API consegue excluir os três informados.
 
-**Exemplo.** Para cada ouvinte com três artistas no histórico e alguma escuta no dia avaliado, usamos seus três mais ouvidos como entrada. Cada método sugere outros cinco nomes. Se pelo menos um deles aparece pela primeira vez no histórico observado desse ouvinte no dia avaliado, contamos um acerto.
+## Métodos e interpretação
 
-A métrica principal é a **porcentagem de ouvintes com pelo menos um acerto**, chamada Hit Rate@5. Vamos apresentar a porcentagem e o número de pessoas avaliadas, usando as mesmas pessoas e o mesmo catálogo para os três métodos. Também vamos registrar quantos artistas diferentes foram indicados e quantas vagas precisaram ser completadas com populares.
+- **Popularidade** recomenda os artistas disponíveis com maior número de ouvintes distintos no treino.
+- **Cosseno** mede a interseção entre os públicos de dois artistas, dividida pela raiz do produto dos tamanhos dos públicos. Soma a afinidade de cada candidato com as três escolhas. Se faltarem candidatos com afinidade positiva, completa a lista pela popularidade.
+- **SVD** aprende 32 dimensões a partir da matriz esparsa de presença ouvinte × artista, com semente 42. A proximidade entre os vetores de artistas determina as sugestões.
 
-## A interface em React
+No dia 03/12, o cosseno acertou para **2.761 de 16.377 pessoas (16,86%)**. A popularidade acertou para **1.346 (8,22%)** e o SVD para **1.824 (11,14%)**. O SVD indicou mais nomes distintos, 1.973, mas teve menos acertos que o cosseno. O critério principal predefinido selecionou o cosseno. A etapa de modelagem treina o campeão com o mesmo histórico, serializa o modelo e registra o SHA-256. A API confere esse identificador na inicialização. [Métricas](../resultados/validacao.json) · [Seleção congelada](../modelos/selecao.json)
 
-**Escolher.** Usaremos **React, TypeScript e Vite** para criar uma tela que funciona no celular e no projetor. Ao digitar, a pessoa verá nomes do catálogo e poderá selecioná-los pelo teclado. Os três artistas escolhidos ficam visíveis e podem ser trocados. O botão **Descobrir artistas** é habilitado quando houver três nomes diferentes.
+**O alcance da conclusão.** “Novo” significa ausente nos quatro dias de histórico. Uma escuta futura é um sinal observável de interesse. Ela pode ocorrer mesmo sem recomendação. A janela curta e a população do ListenBrainz limitam o que se pode afirmar sobre outros públicos e semanas. O teste de 04/12 dá à dupla uma segunda medição, separada da escolha do método.
 
-**Explorar.** A tela envia os três IDs à FastAPI e mostra cinco sugestões em ordem. Quando os dados permitirem, cada indicação mostra com qual escolha ela tem público em comum e quantas pessoas ouviram ambos. Sugestões baseadas em popularidade recebem essa identificação. A lista terá contraste, texto legível e respostas claras durante o carregamento ou se a API falhar.
+## Ferramentas e requisitos da disciplina
 
-**Demonstrar.** Uma pessoa da turma escolhe o trio e troca um artista para ver o que muda. A dupla mostra a mesma chamada em `POST /recomendacoes` e termina com a comparação real contra a lista de populares. O visual funciona com recursos locais, inclusive sem buscar capas ou áudio na internet.
-
-## Quem faz o quê e quando
-
-**Pessoa A** cuida da coleta, das tabelas e da API. **Pessoa B** cuida dos modelos, da avaliação e do React. As duas pessoas definem juntas as informações que a API recebe e devolve e escolhem o líder que fará o envio.
-
-| Data | Pessoa A | Pessoa B | Entrega verificável |
-|---|---|---|---|
-| 04/12 | Programar a consulta ao índice e medir o tamanho dos primeiros lotes. | Desenhar as duas telas e começar a lista de populares. | Lote identificado e formato da resposta da API combinado. |
-| 05/12 | Processar os lotes do período e repetir um deles. | Conferir o perfil de treino aprovado pelo dbt e montar a primeira tela em React. | Tabelas por dia, totais conferidos e teste reservado. |
-| 06/12 | Implementar busca de artistas e recomendações pela API. | Comparar os métodos, escolher na validação, salvar o modelo e avaliar no dia de teste. | Resultado registrado e API usando o modelo salvo. |
-| 07/12 | Iniciar o projeto em outra máquina e testar a tela. | Conectar React à API e reproduzir uma coleta seguindo as instruções de A. | Demonstração completa com três escolhas e cinco sugestões. |
-| 08/12 | Conferir o código e as instruções. | Conferir a versão do modelo e os exemplos. | O líder envia o código pelo SIGAA. |
-| 09–10/12 | Mostrar um lote e uma chamada à API. | Conduzir a demonstração musical e explicar um acerto e uma falha. | Ambos preparados para a arguição até 10/12. |
-
-## Ferramentas e suposições
-
-**Ferramentas.** Airflow organiza as etapas. Python e Parquet preparam as escutas. O dbt transforma e testa as tabelas no DuckDB. SciPy e scikit-learn treinam os modelos. MLflow registra as comparações, e joblib salva o modelo que a FastAPI carrega. React, TypeScript e Vite fazem a interface. Git, pytest e Docker Compose permitem versionar, testar e iniciar o projeto.
-
-**Suposições.** Usaremos um notebook com CPU e acesso à internet para a coleta. Se o volume exceder a capacidade da máquina, manteremos o mesmo subconjunto de ouvintes em todos os dias, preservando seus históricos. A primeira entrega recomenda artistas sem exigir conta ou assinatura de streaming. A qualidade das sugestões será medida com os dados disponíveis.
-
-## Atendimento aos requisitos da disciplina
-
-| Requisito | Situação em 04/12 | O que apresentar |
+| Entrega do enunciado | Implementação | Como demonstrar |
 |---|---|---|
-| Equipe | Atendido. Professor autorizou a dupla. | Nomes dos integrantes e líder do envio. |
-| Pipeline de dados | Executado para treino e validação. O dia de teste está reservado. | Airflow executando a coleta, tabelas prontas, contagens e justificativa dos seis dias. |
-| Pipeline de modelos | Planejado. | Comparação dos métodos no MLflow, resultado final e arquivo do modelo escolhido. |
-| Serviço por API | Planejado. | FastAPI carregando o modelo salvo e respondendo à mesma requisição usada pelo React. |
-| Código e apresentação | Prazos definidos. | Envio pelo SIGAA até 08/12. Demonstração e arguição dos dois integrantes até 10/12. |
+| Extração, limpeza, tratamento, carga e justificativa do recorte | Airflow agenda. Python verifica os arquivos, Parquet conserva as escutas, dbt transforma e testa as tabelas no DuckDB. | Mostrar os lotes fixos, o SQL de corte e os nove testes. Em cópia isolada, provocar falha e conferir o bloqueio da publicação. |
+| Experimentos, treino do campeão e geração do binário | SciPy e scikit-learn implementam os candidatos. O MLflow registra parâmetros, métricas e o artefato joblib. | Abrir as três execuções de validação e a publicação do campeão. Relacionar o hash ao arquivo distribuído. |
+| Serviço via API e demonstração | FastAPI lê o binário. React, TypeScript e Vite fornecem a interface. | Escolher três artistas na tela, verificar cinco respostas e repetir a requisição no Swagger. |
+| Composição, envio e arguição | A dupla foi autorizada pelo professor. Cada integrante deve explicar as decisões e demonstrar o sistema. | Um integrante escolhido pela dupla envia o código no SIGAA até 08/12. Ambos respondem às perguntas até 10/12. |
 
-O enunciado de Engenharia de Sistemas Inteligentes da UFC define as três entregas técnicas. As ferramentas acima são escolhas da dupla para realizar e demonstrar cada uma.
+[Especificação original](TrabalhoFinal.pdf)
 
-[Enunciado do trabalho](TrabalhoFinal.pdf) · [Amostra e conferência inicial](../README.md)
+## Divisão do trabalho e cronograma
+
+A implementação está concentrada nesta entrega. **Artur** acompanha as decisões e trabalha com o Codex nas correções. **O colega** instala o projeto na máquina que hospedará o Airflow, executa o roteiro de ponta a ponta e registra resultados ou falhas para validação conjunta. **Os dois** ensaiam os três módulos e definem quem fará o envio.
+
+| Data | Trabalho | Evidência esperada |
+|---|---|---|
+| 04/12 | Implementar e conferir a validação, o modelo congelado, a API e a interface. Colega pode iniciar a instalação. | Resultado de 03/12 e demonstração navegável. |
+| 05/12 | Conferir a execução automática das 06h e o teste de 04/12. | Métricas de teste e mesmo SHA-256 da seleção. |
+| 06/12 | Colega reproduz a coleta, testa teclado e celular, confere métricas e ensaia uma falha do dbt. | Roteiro preenchido com resultados e registros. |
+| 07/12 | Dupla corrige e repete os itens divergentes. | Instalação validada no host da apresentação. |
+| 08/12 | Conferir a versão final e enviar o código via SIGAA. | Comprovante guardado pelo líder escolhido. |
+| 09–10/12 | Ensaiar e apresentar os três módulos. | Ambos explicam o corte temporal, a métrica e a resposta do serviço. |
+
+**Condições operacionais.** O host precisa ficar ligado, ter internet para baixar os lotes e espaço para dados, bancos e imagens. A validação inicial transfere cerca de 4,27 GB de lotes. O recomendador funciona com o binário incluído, sem conta em serviço de streaming. O canal de e-mail fica para configuração posterior pela dupla.
