@@ -1,0 +1,66 @@
+{
+  "inicio_treino_utc": "2026-11-29",
+  "dia_validacao_utc": "2026-12-03",
+  "fim_exclusivo_utc": "2026-12-04",
+  "chave_ouvinte": "ListenBrainz user_id",
+  "chave_contagem_artistas": "nome do crédito, sem distinção de caixa e em Unicode NFC",
+  "ouvintes_validacao": 26020,
+  "dias": [
+    {
+      "dia": "2026-11-29",
+      "escutas": 1483526,
+      "ouvintes": 29330
+    },
+    {
+      "dia": "2026-11-30",
+      "escutas": 1672142,
+      "ouvintes": 31666
+    },
+    {
+      "dia": "2026-12-01",
+      "escutas": 1686951,
+      "ouvintes": 32196
+    },
+    {
+      "dia": "2026-12-02",
+      "escutas": 1447148,
+      "ouvintes": 31364
+    },
+    {
+      "dia": "2026-12-03",
+      "escutas": 1094579,
+      "ouvintes": 26020
+    }
+  ],
+  "cenarios": {
+    "retrospectivo": {
+      "ouvintes_treino": 41621,
+      "retornaram": 24744,
+      "treino_com_tres_artistas": 37587,
+      "retornaram_com_tres_artistas": 23521,
+      "percentual_do_treino_que_retornou": 59.4508
+    },
+    "disponivel_antes_da_validacao": {
+      "ouvintes_treino": 38654,
+      "retornaram": 23149,
+      "treino_com_tres_artistas": 34318,
+      "retornaram_com_tres_artistas": 21566,
+      "percentual_do_treino_que_retornou": 59.8877
+    }
+  },
+  "lotes": [
+    2816,
+    2817,
+    2818,
+    2819,
+    2820,
+    2821,
+    2824,
+    2825,
+    2826,
+    2827,
+    2828,
+    2829
+  ],
+  "escutas": 7384346
+}

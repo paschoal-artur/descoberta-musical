@@ -1,0 +1,10 @@
+.venv/
+.airflow/
+__pycache__/
+dados/brutos/
+dados/processados/
+resultados/.lock
+.env
+.env.*
+*.pem
+*.key

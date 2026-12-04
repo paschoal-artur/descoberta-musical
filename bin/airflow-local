@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+raiz="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$raiz"
+pasta="$raiz/.airflow"
+porta="${AIRFLOW_LOCAL_PORTA:-8780}"
+escuta="${AIRFLOW_LOCAL_HOST:-127.0.0.1}"
+mkdir -p "$pasta"
+chmod 700 "$pasta"
+# Apenas o ambiente local do projeto chega ao Airflow e aos seus processos.
+ambiente=(env -i "HOME=$HOME" "PATH=$raiz/.venv/bin:/usr/bin:/bin" "LANG=C.UTF-8"
+    "AIRFLOW_HOME=$pasta" "AIRFLOW__CORE__DAGS_FOLDER=$raiz/dags"
+    "AIRFLOW__CORE__LOAD_EXAMPLES=False" "AIRFLOW__CORE__EXECUTOR=LocalExecutor"
+    "AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS=dupla:admin" "AIRFLOW__CORE__PARALLELISM=1"
+    "AIRFLOW__CORE__EXECUTION_API_SERVER_URL=http://127.0.0.1:$porta/execution/"
+    "AIRFLOW__API__HOST=$escuta" "AIRFLOW__API__PORT=$porta" "AIRFLOW__API__WORKERS=1"
+    "AIRFLOW__API__BASE_URL=http://127.0.0.1:$porta"
+    "AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES=1" "OPENBLAS_NUM_THREADS=1"
+    "AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK=False" "DO_NOT_TRACK=1")
+af=("${ambiente[@]}" "$raiz/.venv/bin/airflow")
+if [[ ${1:-} == iniciar ]]; then
+    exec 9>"$pasta/servico.lock"
+    flock -n 9 || { echo "Airflow local já está em execução."; exit 1; }
+    "${af[@]}" db migrate >"$pasta/migracao.log" 2>&1
+    lista=()
+    encerrar() {
+        trap - EXIT INT TERM
+        if (( ${#lista[@]} )); then kill "${lista[@]}" 2>/dev/null || true; wait || true; fi
+    }
+    trap encerrar EXIT
+    trap 'exit 0' INT TERM
+    "${af[@]}" api-server >"$pasta/api.log" 2>&1 & lista+=("$!")
+    "${af[@]}" dag-processor >"$pasta/dags.log" 2>&1 & lista+=("$!")
+    "${af[@]}" triggerer --skip-serve-logs >"$pasta/triggerer.log" 2>&1 & lista+=("$!")
+    "${af[@]}" scheduler --skip-serve-logs >"$pasta/scheduler.log" 2>&1 & lista+=("$!")
+    echo "Painel em http://127.0.0.1:$porta. Os registros ficam em .airflow/."
+    wait -n
+elif [[ ${1:-} == senha ]]; then
+    "$raiz/.venv/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["dupla"])' "$pasta/simple_auth_manager_passwords.json.generated"
+else
+    exec "${af[@]}" "$@"
+fi

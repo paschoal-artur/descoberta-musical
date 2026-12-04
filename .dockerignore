@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!config/
+!config/*.txt
+!bin/
+!bin/airflow-local
+!dags/
+!dags/*.py
+!src/
+!src/dados/
+!src/dados/*.py

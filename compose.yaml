@@ -1,0 +1,34 @@
+name: descoberta-musical
+services:
+  airflow:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      AIRFLOW_LOCAL_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8780:8780"
+    volumes:
+      - airflow-local:/app/.airflow
+      - lotes:/app/dados/brutos
+      - tabelas:/app/dados/processados
+      - resultados:/app/resultados
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - >-
+          import json, urllib.request;
+          url = 'http://127.0.0.1:8780/api/v2/monitor/health';
+          estado = json.load(urllib.request.urlopen(url, timeout=4));
+          assert all(estado[k]['status'] == 'healthy' for k in ('metadatabase', 'scheduler', 'dag_processor', 'triggerer'))
+      interval: 30s
+      timeout: 8s
+      start_period: 90s
+      retries: 3
+volumes:
+  airflow-local:
+  lotes:
+  tabelas:
+  resultados:
