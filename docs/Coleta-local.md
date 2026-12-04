@@ -13,7 +13,7 @@ A coleta verificou o SHA-256 dos 12 arquivos oficiais. Juntos, eles ocupam 4,27 
 
 Para comparar as cinco recomendações personalizadas com os cinco artistas populares, a dupla pode começar pelos **21.566 ouvintes** da segunda linha com três artistas no histórico. Os lotes publicados na madrugada de 03/12 trazem parte das escutas de 02/12. Eles aumentam o histórico reconstruído depois do fato.
 
-As três tarefas da execução concluíram na primeira tentativa. O lote 2820 foi reprocessado do zero e produziu novamente 1.656.009 registros, com a mesma assinatura de conteúdo. Uma segunda conferência cruzou os conjuntos de IDs e reproduziu as duas contagens da tabela. [Resultado por dia e por cenário](../resultados/recorrencia-2026-12-03.json) · [Manifesto com os lotes e seus intervalos de envio](../dados/processados/de-2026-11-29-ate-2026-12-04-exclusivo/manifesto.json)
+As três tarefas da execução concluíram na primeira tentativa. O lote 2820 foi reprocessado do zero e produziu novamente 1.656.009 registros, com a mesma assinatura de conteúdo. Uma segunda conferência cruzou os conjuntos de IDs e reproduziu as duas contagens da tabela. [Resultado por dia e por cenário](../resultados/recorrencia-2026-12-03.json) O manifesto completo fica no diretório local de dados processados.
 
 ## Abrir o painel
 

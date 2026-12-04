@@ -17,7 +17,7 @@ TESTE = date(2026, 12, 4)
 FIM_ESTUDO = date(2026, 12, 5)
 PROCESSADOS = RAIZ / "dados/processados"
 RESULTADOS = RAIZ / "resultados"
-VERSAO = 1
+VERSAO = 2
 
 
 def meia_noite(dia):
@@ -70,19 +70,21 @@ def preparar_lote(db, ficha, pasta, fim):
         if set(intervalo) != {"START_TIMESTAMP", "END_TIMESTAMP"}:
             raise ValueError(f"Intervalo de submissões ausente no lote {codigo}")
         if entradas:
-            db.read_parquet(entradas).create_view("origem", replace=True)
+            fonte = "read_parquet(?)"
+            parametros_fonte = [entradas]
         else:
-            db.execute("""CREATE OR REPLACE TEMP VIEW origem AS SELECT
+            fonte = """(SELECT
                 NULL::TIMESTAMP listened_at, NULL::TIMESTAMP created, NULL::BIGINT user_id,
                 NULL::VARCHAR artist_name, NULL::BIGINT artist_credit_id, NULL::VARCHAR recording_msid
-                WHERE false""")
+                WHERE false)"""
+            parametros_fonte = []
         # Guardar só eventos dos dias solicitados. O arquivo oficial permanece intacto.
         temporario = Path(area) / "escutas.parquet"
-        dados = db.sql("""SELECT user_id AS ouvinte, listened_at AS ouvido_utc, created AS recebido_utc,
+        dados = db.sql(f"""SELECT user_id AS ouvinte, listened_at AS ouvido_utc, created AS recebido_utc,
                           nullif(trim(artist_name), '') AS artista, artist_credit_id, recording_msid,
                           ?::INTEGER AS lote, ?::TIMESTAMP AS publicado_utc
-                          FROM origem WHERE listened_at >= ? AND listened_at < ? AND user_id IS NOT NULL""",
-                       params=[codigo, datetime.fromisoformat(ficha["publicado_utc"]).astimezone(timezone.utc).replace(tzinfo=None), INICIO, fim])
+                          FROM {fonte} WHERE listened_at >= ? AND listened_at < ? AND user_id IS NOT NULL""",
+                       params=[codigo, datetime.fromisoformat(ficha["publicado_utc"]).astimezone(timezone.utc).replace(tzinfo=None), *parametros_fonte, INICIO, fim])
         dados.write_parquet(str(temporario), compression="zstd")
         n = db.sql("SELECT count(*) FROM read_parquet(?)", params=[str(temporario)]).fetchall()[0][0]
         resumo = dict(lote=codigo, sha256_origem=ficha["sha256"], versao=VERSAO, escutas=n,
