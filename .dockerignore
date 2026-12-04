@@ -9,3 +9,10 @@
 !src/
 !src/dados/
 !src/dados/*.py
+!dbt/
+!dbt/*.yml
+!dbt/models/
+!dbt/models/*.sql
+!dbt/models/*.yml
+!dbt/tests/
+!dbt/tests/*.sql

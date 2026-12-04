@@ -1,0 +1,12 @@
+name: descoberta_musical
+version: 1.0.0
+config-version: 2
+profile: descoberta_musical
+model-paths: ["models"]
+test-paths: ["tests"]
+vars:
+  inicio_treino_utc: "2026-11-29 00:00:00"
+  inicio_validacao_utc: "2026-12-03 00:00:00"
+models:
+  descoberta_musical:
+    +materialized: table

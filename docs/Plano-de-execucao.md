@@ -4,19 +4,15 @@
 
 A pessoa escolhe três artistas e recebe cinco sugestões em uma tela feita em **React**. A pergunta do trabalho é simples: conhecer o gosto dessa pessoa ajuda a indicar artistas que ela vai ouvir pela primeira vez? Vamos comparar o resultado com uma lista dos cinco artistas mais populares.
 
-**Onde estamos em 04/12.** A coleta verificou 12 lotes e preparou 7.384.346 escutas. Dos 41.621 ouvintes do treino, 24.744 voltaram na validação. Para simular recomendações com dados públicos disponíveis antes de 03/12, temos 21.566 recorrentes que já ouviram pelo menos três artistas. [Apuração da coleta](Coleta-local.md)
+**Onde estamos em 04/12.** A coleta e os testes do dbt estão implementados. A execução manual do dia 03/12 usa os lotes já disponíveis. A rotina automática prepara um dia por vez, às 06h de Fortaleza, durante a semana de entrega.
 
-## Como a coleta será automática
+## Como a coleta funciona
 
-Uma escuta é o registro de que alguém ouviu uma faixa. O ListenBrainz publica arquivos com escutas recebidas desde o lote anterior. Na primeira execução, vamos buscar os lotes que cobrem os seis dias do experimento. Depois, o **Airflow** verificará o índice oficial diariamente. O horário proposto é 06h de Fortaleza. [Índice dos lotes](https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/)
+1. O Airflow consulta o índice público do ListenBrainz, baixa os arquivos novos e confere a integridade dos lotes.
+2. O Python seleciona as escutas do dia UTC fechado e grava Parquet. O histórico do experimento fica em uma janela própria.
+3. O Airflow executa o dbt. O DuckDB constrói as tabelas e os testes conferem datas, campos obrigatórios, pares únicos e o total diário.
+4. A DAG publica a versão aprovada. Uma falha definitiva entra na fila de e-mails da dupla. [Configuração e reenvio de alertas](Hospedagem.md#alertas-por-e-mail)
 
-1. **Descobrir.** Comparar os arquivos publicados com um registro local que guarda o ID e a situação de cada lote. Buscar todos os lotes pendentes, inclusive os de dias anteriores.
-
-2. **Baixar e conferir.** Baixar o arquivo de escutas, conferir sua integridade com o código publicado pela fonte e ler o conteúdo em partes.
-
-3. **Organizar.** Guardar o ouvinte com um identificador estável, o artista, a hora da escuta e o lote de origem. Usar o **DuckDB** para limpar os dados e gravar as tabelas em **Parquet**.
-
-4. **Concluir ou tentar de novo.** Marcar o lote como concluído só depois de gravar e conferir os totais. Se houver falha, o Airflow tenta novamente. Se o lote atrasar, fica pendente. Reprocessar o mesmo ID substitui sua parcela dos dados. A prova na apresentação será executar um lote duas vezes e obter as mesmas contagens.
 
 ## Quatro dias de treino, um de validação e um de teste
 
@@ -53,7 +49,7 @@ A métrica principal é a **porcentagem de ouvintes com pelo menos um acerto**, 
 | Data | Pessoa A | Pessoa B | Entrega verificável |
 |---|---|---|---|
 | 04/12 | Programar a consulta ao índice e medir o tamanho dos primeiros lotes. | Desenhar as duas telas e começar a lista de populares. | Lote identificado e formato da resposta da API combinado. |
-| 05/12 | Processar os lotes do período e repetir um deles. | Contar ouvintes recorrentes, separar os dias e montar a primeira tela em React. | Tabelas por dia, totais conferidos e teste reservado. |
+| 05/12 | Processar os lotes do período e repetir um deles. | Conferir o perfil de treino aprovado pelo dbt e montar a primeira tela em React. | Tabelas por dia, totais conferidos e teste reservado. |
 | 06/12 | Implementar busca de artistas e recomendações pela API. | Comparar os métodos, escolher na validação, salvar o modelo e avaliar no dia de teste. | Resultado registrado e API usando o modelo salvo. |
 | 07/12 | Iniciar o projeto em outra máquina e testar a tela. | Conectar React à API e reproduzir uma coleta seguindo as instruções de A. | Demonstração completa com três escolhas e cinco sugestões. |
 | 08/12 | Conferir o código e as instruções. | Conferir a versão do modelo e os exemplos. | O líder envia o código pelo SIGAA. |
@@ -61,7 +57,7 @@ A métrica principal é a **porcentagem de ouvintes com pelo menos um acerto**, 
 
 ## Ferramentas e suposições
 
-**Ferramentas.** Airflow organiza as etapas. Python, DuckDB e Parquet tratam e armazenam as escutas. SciPy e scikit-learn treinam os modelos. MLflow registra as comparações, e joblib salva o modelo que a FastAPI carrega. React, TypeScript e Vite fazem a interface. Git, pytest e Docker Compose permitem versionar, testar e iniciar o projeto.
+**Ferramentas.** Airflow organiza as etapas. Python e Parquet preparam as escutas. O dbt transforma e testa as tabelas no DuckDB. SciPy e scikit-learn treinam os modelos. MLflow registra as comparações, e joblib salva o modelo que a FastAPI carrega. React, TypeScript e Vite fazem a interface. Git, pytest e Docker Compose permitem versionar, testar e iniciar o projeto.
 
 **Suposições.** Usaremos um notebook com CPU e acesso à internet para a coleta. Se o volume exceder a capacidade da máquina, manteremos o mesmo subconjunto de ouvintes em todos os dias, preservando seus históricos. A primeira entrega recomenda artistas sem exigir conta ou assinatura de streaming. A qualidade das sugestões será medida com os dados disponíveis.
 

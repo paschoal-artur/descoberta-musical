@@ -8,3 +8,8 @@ resultados/.lock
 .env.*
 *.pem
 *.key
+
+.venv-dbt/
+dbt/target/
+dbt/logs/
+dbt/.user.yml

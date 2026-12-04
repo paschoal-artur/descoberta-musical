@@ -4,15 +4,17 @@ Este é o trabalho final em dupla de Engenharia de Sistemas Inteligentes da UFC.
 
 ## O que já funciona
 
-O Airflow baixa os lotes públicos do ListenBrainz e verifica o SHA-256 de cada arquivo. O Python usa DuckDB para selecionar as escutas pela data em que aconteceram e gravar tabelas em Parquet. O último passo cruza IDs de ouvintes entre os dias de treino e validação.
+Às **06h de Fortaleza**, o Airflow coleta o último dia UTC encerrado. O Python baixa os lotes do ListenBrainz, verifica os arquivos e prepara o Parquet. O Airflow chama `dbt build` e publica o banco DuckDB quando os testes passam. Uma falha definitiva gera um aviso para os dois e-mails configurados no host da dupla.
 
-| Pergunta | Resultado de 03/12/2026 |
-|---|---:|
-| Quantas escutas entraram no treino e na validação juntos? | 7.384.346 |
-| Quantos ouvintes do treino voltaram na validação? | 24.744 de 41.621 (59,45%) |
-| Quantos voltaram e já tinham três artistas no histórico publicado antes de 03/12? | 21.566 |
+```mermaid
+flowchart LR
+  A[Baixar lotes] --> B[Preparar Parquet do dia]
+  B --> C[Rodar SQL e testes do dbt]
+  C -->|Aprovado| D[Publicar tabelas]
+  C -. Falha .-> E[E-mail para a dupla]
+```
 
-O treino cobre 29/11 a 02/12 e a validação usa 03/12, sempre em UTC. A avaliação final usa 04/12, depois do fechamento do dia e da publicação dos lotes. O treino dos recomendadores, a API e a interface em React são as próximas entregas. [Critérios e resultados](docs/Coleta-local.md) · [Relatório por dia](resultados/recorrencia-2026-12-03.json)
+O treino do experimento usa 29/11 a 02/12. A validação usa 03/12 e o teste usa 04/12 depois do fechamento, sempre em UTC. Novas partições diárias ficam separadas do histórico usado na validação. O treinamento dos recomendadores, a API e a interface em React são as próximas entregas. [Coleta e instalação nativa](docs/Coleta-local.md) · [Configurar os alertas](docs/Hospedagem.md#alertas-por-e-mail)
 
 ## Rodar o Airflow na máquina do colega
 
@@ -37,11 +39,13 @@ Abra **http://127.0.0.1:8780** nessa máquina. O usuário é `dupla`. Depois que
 | `resultados/` | Relatório agregado de validação que a dupla pode comparar entre máquinas. |
 | `docs/` | [Plano e divisão da dupla](docs/Plano-de-execucao.md), [enunciado](docs/TrabalhoFinal.pdf) e guias. |
 
-## Por que considerar dbt
+## Tabelas do dbt
 
-A primeira transformação candidata é a tabela usada para escolher as três entradas do recomendador. Cada linha reuniria um ouvinte, um artista e o total de escutas daquele artista no histórico disponível antes da validação. O Airflow poderia chamar `dbt build` depois de preparar os Parquet. O adaptador `dbt-duckdb` executaria o SQL no DuckDB e o dbt testaria a unicidade de cada par e a ausência de registros posteriores ao corte. Os modelos de recomendação poderiam ler essa mesma tabela.
+- `escutas_treino` reúne escutas cujo horário e cuja publicação são anteriores ao início da validação.
+- `perfil_ouvinte_artista` conta essas escutas por par de ouvinte e artista. É a entrada para o futuro recomendador.
+- `resumo_diario` confere a partição do dia com o manifesto da coleta. O relatório histórico de recorrência pode ser consultado sob demanda nos [resultados da primeira coleta](resultados/recorrencia-2026-12-03.json).
 
-Essa é uma proposta para a dupla discutir. Se for adotada, `dbt_project.yml` identificará o projeto, `profiles.yml` descreverá a conexão local e arquivos de propriedades como `schema.yml` descreverão as colunas e os testes. Hoje o arquivo YAML em uso é `compose.yaml`, que descreve como subir o serviço. [Comando dbt build](https://docs.getdbt.com/reference/commands/build) · [Adaptador DuckDB](https://github.com/duckdb/dbt-duckdb)
+Os modelos e os testes estão em [dbt](dbt). O arquivo `dados/processados/dbt/AAAA-MM-DD/atual.json` aponta para o banco aprovado daquele dia e para os resultados dos testes. [Como funciona o dbt build](https://docs.getdbt.com/reference/commands/build)
 
 ## Primeira amostra exploratória
 

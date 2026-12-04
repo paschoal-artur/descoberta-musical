@@ -36,6 +36,9 @@ if [[ ${1:-} == iniciar ]]; then
     "${af[@]}" scheduler --skip-serve-logs >"$pasta/scheduler.log" 2>&1 & lista+=("$!")
     echo "Painel em http://127.0.0.1:$porta. Os registros ficam em .airflow/."
     wait -n
+elif [[ ${1:-} == alertas ]]; then
+    shift
+    exec "${ambiente[@]}" "$raiz/.venv/bin/python" "$raiz/src/dados/alertas.py" "$@"
 elif [[ ${1:-} == senha ]]; then
     "$raiz/.venv/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["dupla"])' "$pasta/simple_auth_manager_passwords.json.generated"
 else

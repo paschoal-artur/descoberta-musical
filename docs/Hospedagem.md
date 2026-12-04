@@ -22,9 +22,26 @@ docker compose exec airflow bin/airflow-local dags trigger coleta_listenbrainz \
   --conf '{"fim_exclusivo":"2026-12-04"}'
 ```
 
-5. No painel, acompanhe **baixar_lotes → preparar_parquet → contar_recorrencia**. O primeiro download da validação totaliza **4,27 GB**. Reserve espaço adicional para a imagem, os arquivos temporários, as tabelas e o lote do teste. O resultado esperado é **24.744 ouvintes recorrentes**. Para trazer o relatório gerado pelo contêiner ao diretório atual, execute `docker compose cp airflow:/app/resultados/recorrencia-2026-12-03.json ./recorrencia-do-host.json`.
+5. No painel, acompanhe **baixar_lotes → preparar_parquet → transformar_e_testar → publicar_tabelas**. O download inicial para reproduzir a validação ocupa 4,27 GB. A saída publicada indica onde estão o banco aprovado e os resultados do dbt. Para consultar a primeira publicação no contêiner, rode `docker compose exec airflow cat dados/processados/dbt/2026-12-03/atual.json`.
 
-A agenda é **06h de Fortaleza**, de 05 a 10/12/2026. Em 05/12, a coleta pode preparar 04/12 quando os lotes públicos cobrirem o fechamento do dia. A avaliação do modelo vem depois. Para ter um único agendador, a dupla pode pausar a DAG no painel da máquina antiga depois de verificar a primeira execução na máquina do colega.
+O agendamento acompanha o prazo da disciplina. De **05 a 10/12/2026, às 06h de Fortaleza**, a execução trata o dia UTC anterior. O agendador recupera datas pendentes em sequência quando o host volta a funcionar. A rodada de 05/12 pode preparar as escutas de 04/12 depois que os lotes cobrirem o dia. A avaliação do modelo é posterior. Quando a instalação do colega estiver funcionando, a dupla pode pausar a DAG no painel da máquina antiga para manter um único agendador.
+
+## Alertas por e-mail
+
+Com o serviço em funcionamento, execute os comandos abaixo no computador que hospeda o Airflow.
+
+```sh
+docker compose exec airflow bin/airflow-local alertas configurar
+docker compose exec airflow bin/airflow-local alertas testar
+docker compose exec airflow bin/airflow-local alertas status
+```
+
+Na instalação nativa, use os mesmos comandos a partir de `bin/airflow-local`. Informe servidor e porta SMTP do provedor pessoal, modo de criptografia (STARTTLS ou SSL), remetente autorizado, os dois destinatários separados por vírgula e, caso exigidos, usuário e senha de aplicativo. A senha é digitada sem eco e fica no volume privado do Airflow. O endereço do painel deve ser o que a dupla consegue abrir. Quem acessa pelo túnel SSH descrito adiante pode informar `http://127.0.0.1:8781`. Os dois integrantes devem conferir o recebimento da mensagem de teste.
+
+- **Lote atrasado ou download interrompido.** O Airflow tenta novamente até três vezes, com 15 minutos de intervalo. O e-mail de incidente sai se a execução terminar em falha.
+- **Teste de qualidade reprovado.** A DAG falha na mesma tentativa. A publicação fica bloqueada. O e-mail informa a tarefa, a execução, o horário e onde abrir o painel.
+- **SMTP indisponível.** O aviso fica na fila privada em `.airflow/alertas-email/`. Depois de corrigir o SMTP, rode `docker compose exec airflow bin/airflow-local alertas reenviar`. A próxima conclusão de DAG também tenta esvaziar a fila. Destinatários já aceitos pelo SMTP ficam registrados. O comando `status` mostra quantos avisos estão pendentes.
+- Esses alertas cobrem execuções que o Airflow consegue registrar. Durante uma queda de energia ou com a máquina desligada, o próprio host fica impossibilitado de enviar e-mail. [Callbacks do Airflow](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/logging-monitoring/callbacks.html)
 
 ## Voltar depois
 

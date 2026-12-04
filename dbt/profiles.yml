@@ -1,0 +1,7 @@
+descoberta_musical:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('BANCO_DBT') }}"
+      threads: 1

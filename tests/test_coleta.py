@@ -4,6 +4,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +42,27 @@ class TesteColeta(unittest.TestCase):
                     resumo = coleta.preparar_lote(db, ficha, pasta, coleta.TESTE)
                     totais.append(resumo["escutas"])
             self.assertEqual(totais, [1, 0, 1])
+
+
+    def test_particoes_diarias_separam_a_meia_noite_mesmo_apos_o_teste(self):
+        with tempfile.TemporaryDirectory() as tmp, coleta.conectar() as db:
+            pasta = Path(tmp)
+            escuta = pasta / "exemplo.parquet"
+            db.sql("""select horario as listened_at, horario as created, 42::bigint as user_id,
+                      'Artista' as artist_name, 1::bigint as artist_credit_id, 'r' as recording_msid
+                      from (values (timestamp '2026-12-05 23:59:59'),
+                                   (timestamp '2026-12-06 00:00:00')) s(horario)""").write_parquet(str(escuta))
+            ficha = gravar_lote(pasta, 1, escuta)
+            with patch.object(coleta, "BRUTOS", pasta):
+                for d in (5, 6):
+                    inicio = date(2026, 12, d)
+                    destino = pasta / str(inicio)
+                    destino.mkdir()
+                    resumo = coleta.preparar_lote(db, ficha, destino, date(2026, 12, d + 1), inicio)
+                    self.assertEqual(resumo["escutas"], 1)
+                    dias = db.sql("select ouvido_utc::date from read_parquet(?)",
+                                  params=[str(destino / "1.parquet")]).fetchall()
+                    self.assertEqual(dias, [(inicio,)])
 
 
 if __name__ == "__main__":

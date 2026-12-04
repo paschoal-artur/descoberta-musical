@@ -8,6 +8,9 @@ COPY config/ /app/config/
 RUN python -m venv /app/.venv \
     && /app/.venv/bin/pip install --no-cache-dir \
         -c config/airflow-constraints-3.12.txt -r config/requirements-coleta.txt
+RUN python -m venv /app/.venv-dbt \
+    && /app/.venv-dbt/bin/pip install --no-cache-dir -r config/requirements-dbt.txt
+COPY dbt/ dbt/
 COPY bin/ bin/
 COPY dags/ dags/
 COPY src/dados/ src/dados/

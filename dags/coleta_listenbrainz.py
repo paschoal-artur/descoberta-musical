@@ -1,53 +1,65 @@
-"""Fluxo local da dupla. O relatório de recorrência é sempre o de 03/12."""
+"""Coleta diária do dia UTC encerrado, testes de dados e publicação para a dupla."""
 import os
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pendulum
 from airflow.sdk import dag, get_current_context, task
 from airflow.timetables.trigger import CronTriggerTimetable
 
 
-def executar(etapa, fim):
+def executar(script, *args):
     raiz = Path(os.environ["AIRFLOW_HOME"]).parent
-    subprocess.run([sys.executable, str(raiz / "src/dados/coleta.py"), etapa, "--fim-exclusivo", fim],
-                   cwd=raiz, check=True)
+    subprocess.run([sys.executable, str(raiz / "src/dados" / script), *args], cwd=raiz, check=True)
+
+
+def avisar_falha(contexto):
+    ti = contexto.get("task_instance")
+    executar("alertas.py", "falha", contexto["dag"].dag_id, contexto["run_id"],
+             getattr(ti, "task_id", "consulte o painel"))
+
+
+def reenviar_pendencias(contexto):
+    executar("alertas.py", "reenviar")
 
 
 @dag(dag_id="coleta_listenbrainz", schedule=CronTriggerTimetable("0 9 * * *", timezone="UTC"),
-     start_date=pendulum.datetime(2026, 12, 4, 10, tz="UTC"), catchup=False,
+     start_date=pendulum.datetime(2026, 12, 4, 10, tz="UTC"),
      end_date=pendulum.datetime(2026, 12, 10, 23, tz="UTC"),
-     is_paused_upon_creation=False, max_active_runs=1,
-     default_args={"retries": 3, "retry_delay": timedelta(minutes=15)},
-     tags=["musica", "coleta"])
+     catchup=True, is_paused_upon_creation=False, max_active_runs=1,
+     on_failure_callback=avisar_falha, on_success_callback=reenviar_pendencias,
+     tags=["musica", "coleta", "dbt"])
 def coleta_listenbrainz():
-    @task
+    @task(retries=3, retry_delay=timedelta(minutes=15))
     def baixar_lotes():
         contexto = get_current_context()
-        # A data lógica fixa a janela inclusive numa nova tentativa após a meia-noite.
-        dia = contexto.get("data_interval_end") or contexto["dag_run"].run_after
-        limite = min(dia.date(), datetime.now(timezone.utc).date(), date(2026, 12, 5))
+        instante = contexto.get("data_interval_end") or contexto["dag_run"].run_after
+        limite = min(instante.date(), datetime.now(timezone.utc).date(), date(2026, 12, 10))
         fim = contexto["dag_run"].conf.get("fim_exclusivo", limite.isoformat())
         if not date(2026, 12, 4) <= date.fromisoformat(fim) <= limite:
-            raise ValueError("Escolha o fim exclusivo de uma janela já encerrada do estudo")
-        executar("baixar", fim)
+            raise ValueError("Escolha o fim exclusivo de um dia UTC já encerrado da coleta")
+        executar("coleta.py", "baixar", "--fim-exclusivo", fim)
         return fim
 
     @task
     def preparar_parquet(fim):
-        # Preserva o retrato da validação mesmo se a primeira execução for em 05/12.
-        executar("organizar", "2026-12-04")
-        if fim != "2026-12-04":
-            executar("organizar", fim)
+        executar("coleta.py", "organizar-dia", "--fim-exclusivo", fim)
         return fim
 
-    @task
-    def contar_recorrencia(fim):
-        executar("medir", fim)
+    @task(retries=0)
+    def transformar_e_testar(fim):
+        versao = uuid4().hex
+        executar("transformar.py", "construir", fim, versao)
+        return {"fim": fim, "versao": versao}
 
-    contar_recorrencia(preparar_parquet(baixar_lotes()))
+    @task
+    def publicar_tabelas(candidato):
+        executar("transformar.py", "publicar", candidato["fim"], candidato["versao"])
+
+    publicar_tabelas(transformar_e_testar(preparar_parquet(baixar_lotes())))
 
 
 coleta_listenbrainz()
