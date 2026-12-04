@@ -4,7 +4,13 @@ O GitHub guarda o código que a dupla compartilha. A máquina do colega roda o A
 
 ## Primeira instalação com Docker
 
-1. Com acesso ao repositório privado, copie o endereço em **Code → HTTPS**, use `git clone` com esse endereço e entre na pasta `descoberta-musical`. Se recebeu o arquivo `.bundle` da dupla, use `git clone -b main descoberta-musical.bundle descoberta-musical` e entre na pasta.
+1. Aceite o convite para o [repositório privado da dupla](https://github.com/paschoal-artur/descoberta-musical) com sua própria conta do GitHub. No computador que hospedará a coleta, execute os comandos abaixo.
+
+   ```sh
+   git clone https://github.com/paschoal-artur/descoberta-musical.git
+   cd descoberta-musical
+   ```
+
 2. Confira se `docker compose version` funciona. Na pasta do projeto, execute `docker compose up -d --build`. A primeira execução instala o Python e as dependências dentro de uma imagem.
 3. Espere `docker compose ps` indicar `healthy`. Abra **http://127.0.0.1:8780** nessa máquina. O usuário é `dupla`. Consulte a senha criada ali com `docker compose exec airflow bin/airflow-local senha`.
 4. Para reproduzir a validação imediatamente, abra **coleta_listenbrainz → Trigger** e informe `{"fim_exclusivo":"2026-12-04"}` na configuração. Para a primeira execução via terminal, use o comando abaixo. A data lógica identifica a rodada do estudo. Ele pode ser usado também para reproduzir o trabalho depois do fim do cronograma.
