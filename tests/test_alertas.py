@@ -15,8 +15,8 @@ class TesteAlertas(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             ficha = alertas.registrar(home, "musica", "rodada-1", "transformar_e_testar")
-            with self.assertRaisesRegex(RuntimeError, "em fila"):
-                alertas.enviar_pendentes(home)
+            self.assertFalse(alertas.enviar_pendentes(home))
+            self.assertEqual(alertas.pendentes(home), [ficha])
             cfg = dict(servidor="smtp.example.invalid", modo="starttls", porta=587, usuario="", senha="",
                        origem="airflow@example.invalid", destinos=["a@example.invalid", "b@example.invalid"],
                        painel="http://localhost:8780")
@@ -28,8 +28,8 @@ class TesteAlertas(unittest.TestCase):
                     alertas.enviar_pendentes(home)
                 self.assertEqual(json.loads(ficha.read_text())["aceitos"], cfg["destinos"][:1])
                 alertas.registrar(home, "musica", "rodada-1", "transformar_e_testar")
-                alertas.enviar_pendentes(home)
-                alertas.enviar_pendentes(home)
+                self.assertTrue(alertas.enviar_pendentes(home))
+                self.assertTrue(alertas.enviar_pendentes(home))
                 self.assertEqual([c.kwargs["to_addrs"][0] for c in smtp.send_message.call_args_list],
                                  [*cfg["destinos"], cfg["destinos"][1]])
                 self.assertEqual(smtp.starttls.call_count, 2)

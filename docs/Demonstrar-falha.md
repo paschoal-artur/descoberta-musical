@@ -1,13 +1,17 @@
-# Demonstrar uma falha do dbt
+# Demonstrar uma falha controlada do dbt
 
-Uma pessoa pode ouvir música em 02/12 e o lote com essa escuta só ser publicado em 03/12. Para prever as descobertas do dia 03, o modelo precisa usar apenas as informações já disponíveis às 00h desse dia. Este exercício mostra o que acontece se a transformação deixar entrar os registros atrasados.
+Para evitar vazamento temporal na avaliação de `03/12`, o modelo [escutas_treino.sql](../dbt/models/escutas_treino.sql) exige que a escuta tenha sido ouvida e recebida antes de `2026-12-03 00:00:00 UTC` (`and recebido_utc < ...`) e publicada antes do disparo da DAG às `09:00:00 UTC`. Este roteiro mostra o bloqueio automático do pipeline quando essa trava é removida em uma cópia isolada.
 
-## Preparar a demonstração
+## Passos do ensaio
 
-1. Prepare uma segunda cópia do projeto, com dados e Airflow próprios. Siga a instalação nativa descrita no guia e inicie o painel de ensaio com `AIRFLOW_LOCAL_PORTA=8782 bin/airflow-local iniciar`. Se usar Docker, faça o ensaio em uma instalação separada da que serve a apresentação.
-2. Dispare a DAG para o fim exclusivo `2026-12-04`, aguarde o sucesso e guarde o conteúdo de `dados/processados/dbt/2026-12-03/atual.json`. Ele identifica o banco já aprovado.
-3. Na cópia de ensaio, abra `dbt/models/escutas_treino.sql` e comente apenas a condição `and publicado_utc < ...`. Dispare novamente a mesma data de coleta, com outro identificador. No Docker, reconstrua a imagem da cópia após a mudança para que o SQL alterado chegue ao contêiner.
-4. No painel, abra o log de `transformar_e_testar`. O teste `treino_respeita_corte` lista as violações. A execução fica em `failed`. As tarefas `publicar_tabelas` e `avaliar_modelo` ficam em `upstream_failed`. Confira que a referência `atual.json` conservou o valor do passo 2.
-5. Restaure a condição no SQL. Repita a execução e observe a publicação da nova versão aprovada. Na apresentação, a dupla pode abrir os registros das duas rodadas já preparadas.
-
-No ensaio local com os lotes reais, o teste apontou **1.709.823 linhas** com publicação tardia. O host usado para a turma pode reproduzir o mesmo caso com os lotes congelados. [Evidência das execuções](../resultados/verificacao-diaria.json) · [Instalação nativa](Coleta-local.md#reproduzir-na-máquina-da-dupla)
+1. Prepare uma segunda cópia isolada do projeto (ou um ambiente nativo separado com `AIRFLOW_LOCAL_PORTA=8782 bin/airflow-local iniciar`) para não interferir no ambiente da apresentação.
+2. Execute a coleta e transformação até `2026-12-04` (`fim_exclusivo: "2026-12-04"`) e confirme o valor atual de `dados/processados/dbt/2026-12-03/atual.json` (versão aprovada inicial).
+3. Na cópia de ensaio, abra [dbt/models/escutas_treino.sql](../dbt/models/escutas_treino.sql) e comente apenas a linha:
+   `and recebido_utc < timestamp '{{ var("inicio_validacao_utc") }}'`
+   (Em ambiente Docker, reconstrua a imagem da cópia com `docker compose up -d --build airflow` para levar o SQL alterado ao contêiner.)
+4. Dispare novamente a DAG `coleta_listenbrainz` para `fim_exclusivo: "2026-12-04"` com outro `run_id` (ex.: `ensaio_falha_dbt`).
+5. No painel do Airflow, observe:
+   - `transformar_e_testar` termina em `failed` com o teste `treino_respeita_corte` acusando as linhas com `recebido_utc >= 2026-12-03` (na janela `29/11–02/12`, a EDA mede **`62.847` escutas** barradas por esse filtro).
+   - `publicar_tabelas` e `avaliar_modelo` ficam bloqueadas em `upstream_failed`.
+   - `dados/processados/dbt/2026-12-03/atual.json` mantém exatamente a versão aprovada do passo 2.
+6. Restaure a condição comentada em `dbt/models/escutas_treino.sql`, reconstrua (se Docker) e dispare nova rodada para comprovar a recuperação e a publicação da nova versão aprovada.

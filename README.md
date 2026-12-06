@@ -1,61 +1,69 @@
 # Lado B · Descoberta musical
 
-Escolha três artistas e receba cinco sugestões. O Lado B usa os hábitos de escuta do ListenBrainz para identificar artistas com público em comum. A aba **Experimento** mostra como a dupla avaliou essas recomendações.
+> **Universidade Federal do Ceará (UFC) — Departamento de Computação**  
+> **Disciplina:** Engenharia de Sistemas Inteligentes (CK0444 · 2026-2) · **Professor:** Lincoln S. Rocha  
+> **Equipe (dupla autorizada):** Artur Garcia (554042) e Artur Paschoal (555158)
 
-## Abrir na máquina da dupla
+Escolha três artistas e receba cinco sugestões. O Lado B usa os hábitos de escuta do ListenBrainz para identificar artistas com público em comum. A aba **Experimento** apresenta os resultados da validação temporal e do teste final sobre o modelo congelado.
 
-Com o Docker em execução, abra um terminal na pasta que contém `compose.yaml` e execute:
+## Como executar localmente
+
+Com o Docker em execução, abra um terminal na raiz do projeto (onde está `compose.yaml`) e execute:
 
 ```sh
 docker compose up -d --build
 ```
 
-| Onde abrir | O que fazer |
-|---|---|
-| [Lado B](http://127.0.0.1:8765) | Buscar três artistas, pedir as indicações e consultar os resultados. O projeto inclui o modelo treinado. |
-| [API interativa](http://127.0.0.1:8765/docs) | Enviar os mesmos três IDs recebidos na busca e inspecionar a resposta. |
-| [Airflow](http://127.0.0.1:8780) | Acompanhar as tarefas da DAG `coleta_listenbrainz`. O usuário é `dupla`. A senha dessa instalação aparece com `docker compose exec airflow bin/airflow-local senha`. |
-| [MLflow](http://127.0.0.1:5055) | Abrir o experimento **Descoberta musical** depois da primeira validação no host. Comparar as métricas e localizar o binário do campeão. |
+| Serviço | Endereço | O que fazer |
+|---|---|---|
+| [Lado B (Interface e API)](http://127.0.0.1:8765) | `127.0.0.1:8765` | Buscar três artistas, receber cinco indicações explicadas e consultar a aba **Experimento**. |
+| [Swagger / API interativa](http://127.0.0.1:8765/docs) | `127.0.0.1:8765/docs` | Testar `GET /saude`, `GET /artistas`, `POST /recomendacoes` e `GET /experimento`. |
+| [Airflow](http://127.0.0.1:8780) | `127.0.0.1:8780` | Acompanhar as execuções da DAG `coleta_listenbrainz` (usuário `dupla`; senha via `docker compose exec airflow bin/airflow-local senha`). |
+| [MLflow](http://127.0.0.1:5055) | `127.0.0.1:5055` | Comparar as execuções de validação (`03/12`), a publicação do campeão e a avaliação de teste (`04/12`) no experimento **Descoberta musical**. |
 
-O serviço de recomendações abre assim que a imagem fica pronta. A coleta e a reprodução do experimento rodam em segundo plano. Para verificar a instalação, siga o [roteiro do colega](docs/Roteiro-de-validacao.md). Para instalar, reiniciar ou acessar a máquina por SSH, use o [guia de hospedagem](docs/Hospedagem.md).
+O serviço de recomendações inicia imediatamente usando o binário versionado (`modelos/campeao-3db7148c98d4.joblib`) e os resultados publicados (`resultados/validacao.json` e `resultados/teste.json`). Em segundo plano, `mlflow` e `airflow` reproduzem a coleta, os testes do `dbt` e as avaliações.
 
-## Como funciona
+## Arquitetura e fluxo de dados
 
 ```mermaid
 flowchart TD
-    A["Airflow · a cada manhã"] --> B["Python baixa os lotes públicos e verifica o SHA-256"]
-    B --> C["Python seleciona as escutas e grava Parquet"]
+    A["Airflow · agendamento diário (09h UTC)"] --> B["Python baixa lotes do ListenBrainz e confere SHA-256"]
+    B --> C["Python valida cobertura temporal e grava Parquet"]
     C --> D["Airflow executa dbt build no DuckDB"]
-    D -->|9 testes aprovados| E["Publica as tabelas da data"]
-    D -->|Falha| F["DAG falha e bloqueia a publicação"]
-    E --> V["03/12 · compara três métodos e seleciona o campeão"]
-    E --> T["04/12 · avalia o campeão já congelado"]
-    V --> M["MLflow registra métricas e binário joblib"]
-    M --> S["FastAPI carrega o binário"]
-    S --> R["React apresenta cinco sugestões"]
-    T --> H["Resultado exibido na aba Experimento"]
+    D -->|16 testes aprovados| E["Publicação atômica da versão do dia"]
+    D -->|Falha| F["DAG falha e preserva versão anterior"]
+    E --> V["03/12 · compara 3 candidatos e congela o campeão"]
+    E --> T["04/12 · avalia o binário congelado (teste final)"]
+    V --> M["MLflow registra métricas e artefato joblib"]
+    M --> S["FastAPI confere SHA-256 e carrega o binário"]
+    S --> R["React exibe 5 recomendações explicadas"]
+    T --> H["Resultados exibidos na aba Experimento"]
 ```
 
-## Resultado observado
+## Resultados observados
 
-O treino abrange **29/11 a 02/12/2026**. Na validação de **03/12**, os três métodos fizeram cinco sugestões para os mesmos **16.377 ouvintes**. Um acerto significa que ao menos uma sugestão apareceu nas escutas do dia e era nova no histórico observado daquela pessoa.
+O treino abrange **29/11 a 02/12/2026** (`6.225.708` escutas deduplicadas de `41.243` ouvintes após o corte temporal). Na validação de **03/12/2026**, os três métodos candidatos fizeram cinco recomendações para os mesmos **18.458 ouvintes elegíveis**. Um acerto ocorre quando ao menos uma das cinco indicações aparece nas escutas do dia avaliado e não constava no histórico observado daquele ouvinte.
 
-| Método | Ouvintes com acerto | Hit Rate@5 | Artistas diferentes indicados |
-|---|---:|---:|---:|
-| Popularidade | 1.346 | 8,22% | 21 |
-| Similaridade de cosseno | 2.761 | **16,86%** | 1.608 |
-| SVD | 1.824 | 11,14% | 1.973 |
+| Etapa | Método | Ouvintes | Acertos | Hit Rate@5 | Artistas indicados | Cobertura do catálogo |
+|---|---|---:|---:|---:|---:|---:|
+| Validação (03/12) | Popularidade | 18.458 | 1.289 | 6,98% | 23 | 1,15% |
+| Validação (03/12) | **Similaridade de cosseno (campeão)** | 18.458 | **2.682** | **14,53%** | 1.597 | 79,85% |
+| Validação (03/12) | SVD (32 dimensões) | 18.458 | 1.804 | 9,77% | 1.985 | 99,25% |
+| **Teste final (04/12)** | **Similaridade de cosseno (congelado)** | **19.837** | **2.986** | **15,05%** | **1.608** | **80,40%** |
 
-O cosseno acertou para 1.415 ouvintes a mais que a popularidade. O teste de **04/12** usa exatamente o binário selecionado. A execução de **05/12 às 06h de Fortaleza** calcula o resultado quando os lotes públicos cobrem o dia inteiro. A interface lê o resultado publicado pelo Airflow. [Validação completa](resultados/validacao.json) · [Critérios, suposições e cronograma](docs/Plano-de-execucao.md)
+Na validação, a similaridade de cosseno superou a popularidade em `1.393` ouvintes (`+7,55` pontos percentuais de Hit Rate@5) e foi congelada com SHA-256 `3db7148c98d4780e9cdcba7ca405f0ceb3e57a5123b0bcd765d4faf35edd8903`. No teste independente de **04/12/2026**, exatamente o mesmo binário obteve **15,05%** de Hit Rate@5 sobre **19.837** ouvintes.
 
-## Onde está cada parte
+[Validação (03/12)](resultados/validacao.json) · [Teste final (04/12)](resultados/teste.json) · [Análise exploratória](notebooks/analise_exploratoria.ipynb) · [Critérios e plano do trabalho](docs/Plano-de-execucao.md)
 
-| Diretório | Conteúdo |
+## Estrutura do repositório
+
+| Diretório / Arquivo | Conteúdo |
 |---|---|
-| `dags/`, `bin/`, `config/` | Rotina do Airflow, comandos de inicialização, versões das dependências e lista dos lotes fixos. |
-| `src/dados/`, `dbt/` | Ingestão em Python, transformações SQL, esquema YAML e testes de dados. Os lotes grandes e bancos são gerados no host. |
-| `src/modelos/`, `modelos/` | Treinamento, avaliação, regra de recomendação, binário e identificação do campeão. |
-| `src/servico/`, `frontend/` | API FastAPI, aplicação React e recursos visuais locais. |
-| `resultados/`, `tests/`, `docs/` | Resultados verificáveis, testes automatizados e material para reprodução e arguição. |
+| `dags/`, `bin/`, `config/` | DAG do Airflow, script de inicialização local, dependências e manifesto fixo dos lotes de validação (`config/lotes-validacao.json`). |
+| `src/dados/`, `dbt/` | Módulo de Pipeline de Dados: download retomável com SHA-256, partições Parquet, modelos SQL do dbt e 16 testes de qualidade no DuckDB. |
+| `notebooks/` | Análise Exploratória de Dados (`analise_exploratoria.ipynb`) com justificativa quantitativa do corte temporal, normalização e catálogo. |
+| `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação dos 3 candidatos, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
+| `src/servico/`, `frontend/` | Módulo de Serviço: API FastAPI com verificação de integridade do binário e interface web em React + TypeScript + Vite. |
+| `resultados/`, `tests/`, `docs/` | Resultados verificados, suíte automatizada (`15` testes `unittest`) e documentação técnica para reprodução e arguição. |
 
-[Coleta e arquivos do dbt](docs/Coleta-local.md) · [Demonstração de falha](docs/Demonstrar-falha.md) · [Enunciado da disciplina](docs/TrabalhoFinal.pdf)
+[Guia de coleta e dbt](docs/Coleta-local.md) · [Hospedagem e comandos](docs/Hospedagem.md) · [Roteiro de verificação e apresentação](docs/Roteiro-de-validacao.md) · [Demonstração de falha do dbt](docs/Demonstrar-falha.md) · [Especificação da disciplina](docs/TrabalhoFinal.pdf)

@@ -5,27 +5,27 @@
   "campeao": "cosseno",
   "metodos": {
     "popularidade": {
-      "ouvintes": 16377,
-      "acertos": 1346,
-      "hit_rate_5": 0.0821884350003053,
-      "artistas_recomendados": 21,
-      "cobertura_catalogo": 0.0105,
+      "ouvintes": 18458,
+      "acertos": 1289,
+      "hit_rate_5": 0.06983421822515982,
+      "artistas_recomendados": 23,
+      "cobertura_catalogo": 0.0115,
       "vagas_completadas_por_popularidade": 0
     },
     "cosseno": {
-      "ouvintes": 16377,
-      "acertos": 2761,
-      "hit_rate_5": 0.16859009586615376,
-      "artistas_recomendados": 1608,
-      "cobertura_catalogo": 0.804,
+      "ouvintes": 18458,
+      "acertos": 2682,
+      "hit_rate_5": 0.14530284971286164,
+      "artistas_recomendados": 1597,
+      "cobertura_catalogo": 0.7985,
       "vagas_completadas_por_popularidade": 0
     },
     "svd": {
-      "ouvintes": 16377,
-      "acertos": 1824,
-      "hit_rate_5": 0.11137570983696647,
-      "artistas_recomendados": 1973,
-      "cobertura_catalogo": 0.9865,
+      "ouvintes": 18458,
+      "acertos": 1804,
+      "hit_rate_5": 0.09773539928486293,
+      "artistas_recomendados": 1985,
+      "cobertura_catalogo": 0.9925,
       "vagas_completadas_por_popularidade": 0
     }
   }

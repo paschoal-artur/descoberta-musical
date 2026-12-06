@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd --create-home --uid 10001 dupla
 COPY src/ src/
 COPY --chown=dupla:dupla modelos/ modelos/
-COPY resultados/validacao.json resultados-base/validacao.json
+COPY resultados/ resultados-base/
 RUN mkdir -p resultados && chown dupla:dupla resultados
 
 FROM base AS airflow
@@ -26,7 +26,7 @@ COPY dbt/ dbt/
 COPY bin/ bin/
 COPY dags/ dags/
 COPY tests/ tests/
-RUN mkdir -p .airflow dados/brutos dados/processados modelos/mlflow mlruns \
+RUN mkdir -p .airflow dados/brutos dados/processados modelos/mlflow/artefatos mlruns \
     && chown -R dupla:dupla .airflow dados modelos mlruns \
     && chmod 700 .airflow \
     && chmod 755 bin/airflow-local

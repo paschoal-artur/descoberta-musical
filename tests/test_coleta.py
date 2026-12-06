@@ -1,4 +1,5 @@
 """Um TAR vazio entre dois TARs com escutas não pode apagar a origem do próximo lote."""
+import hashlib
 import io
 import sys
 import tarfile
@@ -10,6 +11,14 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/dados"))
 import coleta
+import lotes
+
+
+class RespostaFalsa(io.BytesIO):
+    def __init__(self, conteudo=b"", status=200, headers=None):
+        super().__init__(conteudo)
+        self.status = status
+        self.headers = headers or {}
 
 
 def gravar_lote(pasta, codigo, parquet):
@@ -63,6 +72,39 @@ class TesteColeta(unittest.TestCase):
                     dias = db.sql("select ouvido_utc::date from read_parquet(?)",
                                   params=[str(destino / "1.parquet")]).fetchall()
                     self.assertEqual(dias, [(inicio,)])
+
+    def test_conferir_cobertura_detecta_lacuna_entre_lotes(self):
+        intervalos = [
+            {"inicio_envios": "2026-12-03T00:00:00+00:00", "fim_envios": "2026-12-03T10:00:00+00:00"},
+            {"inicio_envios": "2026-12-03T11:00:00+00:00", "fim_envios": "2026-12-04T00:00:00+00:00"},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Faltam lotes"):
+            coleta.conferir_cobertura(intervalos, date(2026, 12, 4), date(2026, 12, 3))
+
+    def test_baixar_rejeita_sha256_divergente(self):
+        conteudo = b"lote-corrompido"
+        hash_esperado = "0" * 64
+        assert hashlib.sha256(conteudo).hexdigest() != hash_esperado
+
+        def resposta_falsa(req, timeout=60):
+            url = req if isinstance(req, str) else req.full_url
+            if url.endswith(".sha256"):
+                return RespostaFalsa(f"{hash_esperado}  lote.tar\n".encode())
+            if getattr(req, "method", None) == "HEAD":
+                return RespostaFalsa(headers={
+                    "Content-Length": str(len(conteudo)),
+                    "Last-Modified": "Wed, 03 Dec 2026 01:00:00 GMT",
+                })
+            return RespostaFalsa(conteudo, status=206, headers={
+                "Content-Range": f"bytes 0-{len(conteudo) - 1}/{len(conteudo)}"
+            })
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lotes, "BRUTOS", Path(tmp)):
+            with patch.object(lotes, "urlopen", side_effect=resposta_falsa):
+                with self.assertRaisesRegex(ValueError, "SHA-256 divergente"):
+                    lotes.baixar((9999, "https://example.invalid/lote.tar"))
+            self.assertFalse((Path(tmp) / "9999/lote.tar").exists())
+            self.assertFalse((Path(tmp) / "9999/origem.json").exists())
 
 
 if __name__ == "__main__":

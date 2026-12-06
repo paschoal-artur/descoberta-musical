@@ -1,0 +1,13 @@
+{
+  "dia": "2026-12-04",
+  "sha256": "3db7148c98d4780e9cdcba7ca405f0ceb3e57a5123b0bcd765d4faf35edd8903",
+  "metodo": "cosseno",
+  "metricas": {
+    "ouvintes": 19837,
+    "acertos": 2986,
+    "hit_rate_5": 0.15052679336593236,
+    "artistas_recomendados": 1608,
+    "cobertura_catalogo": 0.804,
+    "vagas_completadas_por_popularidade": 0
+  }
+}

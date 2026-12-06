@@ -9,6 +9,22 @@ def busca_normalizada(texto):
                    if not unicodedata.combining(c)).strip()
 
 
+def preparar_modelo(modelo):
+    if modelo.get("metodo") == "cosseno" and "similaridade" not in modelo:
+        norma = np.sqrt(modelo["publico"].astype(np.float32))
+        denominador = norma[:, None] * norma
+        similaridade = np.zeros_like(denominador)
+        np.divide(modelo["comum"].astype(np.float32), denominador, out=similaridade, where=denominador > 0)
+        modelo["similaridade"] = similaridade
+    return modelo
+
+
+def compactar_modelo(modelo):
+    if modelo.get("metodo") == "cosseno":
+        return {chave: valor for chave, valor in modelo.items() if chave != "similaridade"}
+    return dict(modelo)
+
+
 def ranking(modelo, sementes, conhecidos=(), quantidade=5):
     tamanho = len(modelo["ids"])
     disponiveis = np.ones(tamanho, dtype=bool)
@@ -18,6 +34,7 @@ def ranking(modelo, sementes, conhecidos=(), quantidade=5):
     if modelo["metodo"] == "popularidade":
         melhores = indices[:quantidade]
         return melhores, np.zeros(len(melhores), dtype=bool)
+    preparar_modelo(modelo)
     pesos = modelo["similaridade"][list(sementes)].sum(axis=0)
     positivos = indices[pesos[indices] > 0]
     melhores = positivos[np.argsort(-pesos[positivos], kind="stable")[:quantidade]]
@@ -27,13 +44,18 @@ def ranking(modelo, sementes, conhecidos=(), quantidade=5):
 
 
 def explicar(modelo, sementes):
+    preparar_modelo(modelo)
     indices, extras = ranking(modelo, sementes)
     sugestoes = []
     for indice, extra in zip(indices, extras):
         afinidade = modelo["metodo"] != "popularidade" and not bool(extra)
         contagens = modelo["comum"][list(sementes), indice]
-        origem = sementes[int(np.argmax(contagens))]
-        n = int(max(contagens))
+        if afinidade:
+            pos = int(np.argmax(modelo["similaridade"][list(sementes), indice]))
+        else:
+            pos = int(np.argmax(contagens))
+        origem = sementes[pos]
+        n = int(contagens[pos])
         sugestoes.append({
             "id": modelo["ids"][indice], "nome": modelo["nomes"][indice],
             "origem": "afinidade" if afinidade else "popularidade",

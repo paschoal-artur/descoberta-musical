@@ -1,11 +1,17 @@
 version: 2
 models:
   - name: escutas_treino
-    description: Escutas de treino que já estavam publicadas antes da validação.
+    description: Escutas de treino deduplicadas que estavam recebidas e publicadas dentro do corte da validação.
     columns:
       - name: ouvinte
         data_tests: [not_null]
+      - name: artista
+        data_tests: [not_null]
+      - name: artista_exibicao
+        data_tests: [not_null]
       - name: ouvido_utc
+        data_tests: [not_null]
+      - name: recebido_utc
         data_tests: [not_null]
       - name: publicado_utc
         data_tests: [not_null]
@@ -20,3 +26,12 @@ models:
         data_tests: [not_null]
   - name: resumo_diario
     description: Total de escutas da partição UTC fechada, conferido contra o manifesto dos lotes.
+    columns:
+      - name: dia
+        data_tests: [not_null]
+      - name: escutas
+        data_tests: [not_null]
+      - name: primeira_escuta
+        data_tests: [not_null]
+      - name: ultima_escuta
+        data_tests: [not_null]

@@ -5,10 +5,14 @@ services:
       context: .
       target: airflow
     image: descoberta-musical-airflow:local
+    depends_on:
+      mlflow:
+        condition: service_healthy
     init: true
     restart: unless-stopped
     environment:
       AIRFLOW_LOCAL_HOST: 0.0.0.0
+      MLFLOW_TRACKING_URI: http://mlflow:5055
     ports:
       - "127.0.0.1:8780:8780"
     volumes:
@@ -47,21 +51,41 @@ services:
       timeout: 6s
       retries: 3
   mlflow:
+    build:
+      context: .
+      target: airflow
     image: descoberta-musical-airflow:local
-    pull_policy: never
-    depends_on:
-      airflow:
-        condition: service_healthy
     init: true
     restart: unless-stopped
     working_dir: /app/modelos
     environment:
       MLFLOW_DISABLE_TELEMETRY: "true"
-    command: ["/app/.venv-modelos/bin/mlflow", "server", "--backend-store-uri", "sqlite:////app/modelos/mlflow/experimentos.db", "--host", "0.0.0.0", "--port", "5055", "--workers", "1"]
+    command:
+      - /app/.venv-modelos/bin/mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////app/modelos/mlflow/experimentos.db
+      - --artifacts-destination
+      - /app/modelos/mlflow/artefatos
+      - --serve-artifacts
+      - --allowed-hosts
+      - "mlflow:5055,localhost:*,127.0.0.1:*"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5055"
+      - --workers
+      - "1"
     ports:
       - "127.0.0.1:5055:5055"
     volumes:
       - modelos:/app/modelos
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5055/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
 volumes:
   modelos:
   airflow-local:

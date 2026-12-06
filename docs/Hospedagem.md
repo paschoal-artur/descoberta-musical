@@ -1,10 +1,10 @@
-# Hospedar na máquina do colega
+# Hospedagem local com Docker
 
-O Airflow, o MLflow, a API e o React rodam na própria máquina. Basta uma instalação local de Docker com Compose. A conta do GitHub dá acesso ao código privado. A aplicação e o agendador têm funcionamento local.
+Todos os serviços (Airflow, MLflow, API FastAPI e interface React) executam localmente via Docker Compose com persistência em volumes.
 
-## Primeira instalação
+## Instalação e inicialização
 
-Extraia o ZIP de entrega ou, com acesso ao repositório pessoal da dupla, clone o projeto. Abra um terminal na pasta que contém `compose.yaml`.
+Extraia o arquivo entregue (ou clone o repositório) e execute na pasta que contém `compose.yaml`:
 
 ```sh
 docker compose version
@@ -12,46 +12,52 @@ docker compose up -d --build
 docker compose ps
 ```
 
-A instalação constrói as imagens, abre a interface e inicia a agenda. A primeira reprodução da validação transfere cerca de 4,27 GB de lotes e também ocupa espaço com as imagens, os Parquets e os bancos. Como margem para a semana e para o build, recomendamos reservar 20 GB livres. Mantenha a máquina ligada e acordada. Os dados e as execuções ficam em volumes do Docker.
+A primeira reprodução completa da coleta transfere cerca de `4,3 GB` de lotes públicos incrementais do ListenBrainz e grava os Parquets e bancos DuckDB nos volumes Docker (recomenda-se pelo menos `20 GB` livres em disco).
 
-| Serviço | Endereço no host | O que esperar |
+| Serviço | Endereço local | Papel na arquitetura |
 |---|---|---|
-| React e FastAPI | [Lado B](http://127.0.0.1:8765) | Disponível com o binário incluído. A documentação da API fica em `/docs`. |
-| Airflow | [Painel de tarefas](http://127.0.0.1:8780) | Usuário `dupla`. A senha é gerada na primeira instalação. |
-| MLflow | [Experimentos](http://127.0.0.1:5055) | O serviço inicia após o Airflow estar saudável. As três rodadas e a publicação do campeão aparecem após a validação local. |
+| React e FastAPI (`servico`) | `http://127.0.0.1:8765` | Interface **Lado B** e API REST com documentação interativa em `/docs`. Inicia imediatamente com o binário e resultados versionados. |
+| MLflow (`mlflow`) | `http://127.0.0.1:5055` | Servidor de rastreamento com `--serve-artifacts` sobre SQLite dedicado, evitando concorrência direta no arquivo de banco. |
+| Airflow (`airflow`) | `http://127.0.0.1:8780` | Orquestrador da DAG `coleta_listenbrainz`, conectado ao servidor MLflow via `MLFLOW_TRACKING_URI=http://mlflow:5055`. Usuário: `dupla`. |
+
+Para consultar a senha gerada na primeira inicialização do Airflow:
 
 ```sh
 docker compose exec airflow bin/airflow-local senha
 ```
 
-## Reproduzir a validação de 03/12
+## Execução da DAG e reprodução
 
-A DAG está configurada com recuperação de datas agendadas. Para iniciar uma reprodução explicitamente, use o comando abaixo uma vez. Em nova rodada manual, escolha outro identificador e outra data lógica dentro do período do trabalho. A opção `fim_exclusivo` determina qual dia processar.
+A DAG `coleta_listenbrainz` está configurada com `catchup=True` a partir de `2026-12-04T09:00:00Z`. Ao subir os contêineres pela primeira vez, ela processa automaticamente os dias encerrados da janela do estudo:
+- `2026-12-04`: coleta até `03/12`, executa o `dbt build` e reproduz a validação de `03/12`.
+- `2026-12-05`: coleta `04/12`, executa o `dbt build` e avalia o modelo congelado no teste final de `04/12`.
+
+Para disparar manualmente uma execução para um dia específico dentro da janela:
 
 ```sh
 docker compose exec airflow bin/airflow-local dags trigger coleta_listenbrainz \
   --logical-date 2026-12-04T12:00:00Z \
-  --run-id validacao_do_colega \
+  --run-id validacao_manual \
   --conf '{"fim_exclusivo":"2026-12-04"}'
 ```
 
-No painel, acompanhe as cinco tarefas, do download à avaliação. O teste de 04/12 foi agendado para **05/12 às 06h de Fortaleza**. Se o fornecedor atrasar os lotes, a tarefa de download tem três novas tentativas com intervalo de 15 minutos. Depois de esgotadas, abra o log, confira a disponibilidade do lote e use **Clear** na tarefa que falhou para permitir uma nova tentativa. O agendamento processa os dias encerrados até a manhã de 10/12. [Roteiro da dupla](Roteiro-de-validacao.md)
+## Operação e acesso remoto
 
-## Atualização e acesso
-
-- Atualizar uma instalação clonada do GitHub: `git pull --ff-only` e `docker compose up -d --build`.
-- Pausar conservando os dados: `docker compose stop`. Voltar: `docker compose start`.
-- Diagnosticar a inicialização: `docker compose logs --tail 80 airflow servico mlflow`.
-- Consultar os modelos, testes e fluxo em Python nativo: [guia de coleta](Coleta-local.md).
-
-Os endereços acima se referem ao computador que hospeda os serviços. Para Artur acompanhar a máquina do colega via SSH autorizado, substitua o usuário e o endereço abaixo pelos dados fornecidos pelo colega.
+- Atualizar código após alterações locais: `docker compose up -d --build`
+- Pausar preservando dados nos volumes: `docker compose stop` (retomar com `docker compose start`)
+- Consultar logs: `docker compose logs --tail 80 mlflow airflow servico`
+- Para acesso remoto seguro a uma máquina de apresentação via túnel SSH:
 
 ```sh
-ssh -N -L 8781:127.0.0.1:8780 -L 8766:127.0.0.1:8765 -L 5056:127.0.0.1:5055 usuario@endereco-do-colega
+ssh -N -L 8781:127.0.0.1:8780 -L 8766:127.0.0.1:8765 -L 5056:127.0.0.1:5055 usuario@host-remoto
 ```
 
-Com o túnel aberto, Artur acessa Airflow na porta 8781, Lado B na 8766 e MLflow na 5056, todas em `127.0.0.1`.
+## Alertas por e-mail (opcional)
 
-## Alertas por e-mail
+Em caso de falha definitiva na DAG, o alerta é enfileirado em `.airflow/alertas-email/`. Enquanto não houver servidor SMTP configurado, o estado permanece registrado localmente sem interromper execuções futuras bem-sucedidas. Caso deseje ativar envio real por e-mail:
 
-A dupla adiou a configuração de SMTP e dos destinatários. Por enquanto, confira o estado e os logs no Airflow. Uma execução que falhar pode deixar um aviso na fila local. Quando a dupla decidir ativar o canal, use `docker compose exec airflow bin/airflow-local alertas configurar` no host. Os comandos `alertas status` e `alertas testar` permitem verificar a fila e confirmar a entrega com os endereços escolhidos naquela ocasião.
+```sh
+docker compose exec airflow bin/airflow-local alertas configurar
+docker compose exec airflow bin/airflow-local alertas status
+docker compose exec airflow bin/airflow-local alertas testar
+```

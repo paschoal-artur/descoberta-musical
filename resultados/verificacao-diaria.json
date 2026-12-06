@@ -1,7 +1,7 @@
 {
-  "dia_processado": "2026-12-03",
-  "rodada_no_projeto": {
-    "execucao": "validacao_entrega_final",
+  "validacao": {
+    "dia_processado": "2026-12-03",
+    "execucao": "scheduled__2026-12-04T09:00:00+00:00",
     "dag": "success",
     "tarefas": {
       "baixar_lotes": "success",
@@ -10,24 +10,12 @@
       "publicar_tabelas": "success",
       "avaliar_modelo": "success"
     },
-    "testes_dbt_aprovados": 9
+    "itens_dbt_executados": 19,
+    "testes_dbt_aprovados": 16
   },
-  "falha_provocada_em_copia_isolada": {
-    "execucao": "bloqueio_dbt_entrega",
-    "dag": "failed",
-    "tarefas": {
-      "baixar_lotes": "success",
-      "preparar_parquet": "success",
-      "transformar_e_testar": "failed",
-      "publicar_tabelas": "upstream_failed",
-      "avaliar_modelo": "upstream_failed"
-    },
-    "teste_reprovado": "treino_respeita_corte",
-    "linhas_que_violaram_o_corte": 1709823,
-    "publicacao_anterior_preservada": true
-  },
-  "correcao_na_copia": {
-    "execucao": "recuperacao_dbt_entrega",
+  "teste_final": {
+    "dia_processado": "2026-12-04",
+    "execucao": "scheduled__2026-12-05T09:00:00+00:00",
     "dag": "success",
     "tarefas": {
       "baixar_lotes": "success",
@@ -35,7 +23,18 @@
       "transformar_e_testar": "success",
       "publicar_tabelas": "success",
       "avaliar_modelo": "success"
-    },
-    "nova_publicacao": true
+    }
+  },
+  "coleta_diaria_seguinte": {
+    "dia_processado": "2026-12-05",
+    "execucao": "scheduled__2026-12-06T09:00:00+00:00",
+    "dag": "success",
+    "avaliar_modelo": "skipped"
+  },
+  "auditoria_corte_eda": {
+    "escutas_brutas_29_11_a_02_12": 6289767,
+    "barradas_por_recebido_utc_pos_corte": 62847,
+    "duplicatas_removidas_dbt": 1212,
+    "escutas_finais_treino": 6225708
   }
 }

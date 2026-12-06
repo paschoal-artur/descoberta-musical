@@ -18,6 +18,9 @@ ambiente=(env -i "HOME=$HOME" "PATH=$raiz/.venv/bin:/usr/bin:/bin" "LANG=C.UTF-8
     "AIRFLOW__API__BASE_URL=http://127.0.0.1:$porta"
     "AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES=1" "OPENBLAS_NUM_THREADS=1"
     "AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK=False" "DO_NOT_TRACK=1")
+if [[ -n ${MLFLOW_TRACKING_URI:-} ]]; then
+    ambiente+=("MLFLOW_TRACKING_URI=$MLFLOW_TRACKING_URI")
+fi
 af=("${ambiente[@]}" "$raiz/.venv/bin/airflow")
 if [[ ${1:-} == iniciar ]]; then
     exec 9>"$pasta/servico.lock"

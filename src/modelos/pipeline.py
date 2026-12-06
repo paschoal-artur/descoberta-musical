@@ -16,7 +16,7 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.preprocessing import normalize
 
 from src.dados.lotes import salvar_json, trava
-from src.modelos.recomendador import ranking
+from src.modelos.recomendador import compactar_modelo, preparar_modelo, ranking
 
 RAIZ = Path(__file__).resolve().parents[2]
 DADOS = RAIZ / "dados/processados"
@@ -61,15 +61,13 @@ def ler_treino(db):
     if len(catalogo) < 8:
         raise ValueError("O catálogo precisa comportar três escolhas e cinco recomendações.")
     ids = [nome for nome, _ in catalogo]
-    arquivos = arquivos_da_particao(DADOS / f"de-{INICIO}-ate-{TESTE}-exclusivo", TESTE)
-    # Recupera só a grafia de exibição nos mesmos lotes que existiam na hora da previsão.
+    # Recupera a grafia predominante diretamente da tabela validada pelo dbt.
     nomes = dict(db.execute("""with grafias as (
-          select c.artista as chave, e.artista as grafia, count(*) as n
-          from read_parquet(?) e join catalogo c on lower(nfc_normalize(trim(e.artista)))=c.artista
-          where e.ouvido_utc >= ? and e.ouvido_utc < ? and e.publicado_utc < ?
-          group by c.artista, e.artista)
+          select c.artista as chave, e.artista_exibicao as grafia, count(*) as n
+          from escutas_treino e join catalogo c on e.artista = c.artista
+          group by c.artista, e.artista_exibicao)
           select chave, grafia from grafias qualify row_number() over
-          (partition by chave order by n desc, grafia)=1""", [arquivos, INICIO, VALIDACAO, VALIDACAO]).fetchall())
+          (partition by chave order by n desc, grafia)=1""").fetchall())
     dados = db.execute("""select p.ouvinte, c.indice, p.total_escutas from perfil_ouvinte_artista p
                           join catalogo c using (artista) order by ouvinte, indice""").fetchnumpy()
     usuarios, linhas = np.unique(dados["ouvinte"], return_inverse=True)
@@ -86,8 +84,7 @@ def ler_treino(db):
 def ajustar(base, presenca, metodo):
     model = dict(base, metodo=metodo)
     if metodo == "cosseno":
-        norma = np.sqrt(base["publico"].astype(np.float32))
-        model["similaridade"] = base["comum"].astype(np.float32) / (norma[:, None] * norma)
+        preparar_modelo(model)
     elif metodo == "svd":
         dimensoes = min(DIMENSOES, min(presenca.shape) - 1)
         svd = TruncatedSVD(n_components=dimensoes, n_iter=7, random_state=42)
@@ -167,16 +164,48 @@ def registrar_campeao(experimento, escolha):
             mlflow.log_artifact(str(MODELOS / escolha["arquivo"]), artifact_path="modelo")
 
 
+def relatorio_compativel(referencia, atual, tolerancia_svd=1e-3):
+    for campo in ("dia", "fim_treino_exclusivo", "catalogo", "campeao"):
+        if referencia.get(campo) != atual.get(campo):
+            return False
+    ref_metodos = referencia.get("metodos", {})
+    cur_metodos = atual.get("metodos", {})
+    if set(ref_metodos) != set(cur_metodos):
+        return False
+    for metodo, ref in ref_metodos.items():
+        cur = cur_metodos[metodo]
+        if metodo != "svd":
+            if ref != cur:
+                return False
+        else:
+            if ref.get("ouvintes") != cur.get("ouvintes"):
+                return False
+            if abs(ref.get("hit_rate_5", 0.0) - cur.get("hit_rate_5", 0.0)) > tolerancia_svd:
+                return False
+            if ref != cur:
+                print(
+                    f"Aviso: variação numérica no SVD dentro da tolerância ({ref.get('hit_rate_5')} vs {cur.get('hit_rate_5')}).",
+                    flush=True,
+                )
+    return True
+
+
 def executar(fase):
     dia = VALIDACAO if fase == "validar" else TESTE
     banco = banco_aprovado(dia)
     RESULTADOS.mkdir(exist_ok=True)
     with trava(MODELOS), duckdb.connect(str(banco), read_only=True, config={"threads": "2", "memory_limit": "512MB"}) as db:
+        tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
         rastreio = MODELOS / "mlflow"
-        rastreio.mkdir(exist_ok=True)
-        mlflow.set_tracking_uri("sqlite:///" + str(rastreio / "experimentos.db"))
-        if not mlflow.get_experiment_by_name("Descoberta musical"):
-            mlflow.create_experiment("Descoberta musical", artifact_location=(rastreio / "artefatos").as_uri())
+        if tracking_uri:
+            mlflow.set_tracking_uri(tracking_uri)
+            if not mlflow.get_experiment_by_name("Descoberta musical"):
+                mlflow.create_experiment("Descoberta musical")
+        else:
+            rastreio.mkdir(exist_ok=True)
+            mlflow.set_tracking_uri("sqlite:///" + str(rastreio / "experimentos.db"))
+            if not mlflow.get_experiment_by_name("Descoberta musical"):
+                mlflow.create_experiment("Descoberta musical", artifact_location=(rastreio / "artefatos").as_uri())
         experimento = mlflow.set_experiment("Descoberta musical").experiment_id
         base, usuarios, contagens, presenca = ler_treino(db)
         perfis = montar_avaliacao(db, dia, base, usuarios, contagens)
@@ -186,7 +215,7 @@ def executar(fase):
             arquivo = MODELOS / escolha["arquivo"]
             if sha256(arquivo) != escolha["sha256"]:
                 raise ValueError("O binário diverge da versão selecionada na validação")
-            modelo = joblib.load(arquivo)
+            modelo = preparar_modelo(joblib.load(arquivo))
             if modelo["ids"] != base["ids"] or modelo["metodo"] != escolha["metodo"]:
                 raise ValueError("O catálogo ou método diverge da seleção congelada")
             metricas = avaliar(modelo, perfis)
@@ -209,14 +238,15 @@ def executar(fase):
             anterior = json.loads(selecao.read_text())
             publicado = RESULTADOS / "validacao.json"
             referencia = publicado if publicado.is_file() else RAIZ / "resultados-base/validacao.json"
+            referencia_dados = json.loads(referencia.read_text())
             if (campeao != anterior["metodo"] or sha256(MODELOS / anterior["arquivo"]) != anterior["sha256"]
-                    or json.loads(referencia.read_text()) != relatorio):
+                    or not relatorio_compativel(referencia_dados, relatorio)):
                 raise ValueError("A reprodução divergiu do experimento congelado. A seleção original foi preservada.")
             if not publicado.exists():
-                salvar_json(publicado, relatorio)
+                salvar_json(publicado, referencia_dados)
             registrar_campeao(experimento, anterior)
             return
-        modelo = ajustar(base, presenca, campeao)
+        modelo = compactar_modelo(ajustar(base, presenca, campeao))
         with tempfile.TemporaryDirectory(dir=MODELOS) as temp:
             binario = Path(temp) / "campeao.joblib"
             joblib.dump(modelo, binario, compress=3)

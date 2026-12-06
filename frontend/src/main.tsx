@@ -16,6 +16,7 @@ type Metricas = {
   acertos: number;
   hit_rate_5: number;
   artistas_recomendados: number;
+  cobertura_catalogo?: number;
   vagas_completadas_por_popularidade: number;
 };
 type Experimento = {
@@ -24,7 +25,12 @@ type Experimento = {
     catalogo: number;
     metodos: Record<string, Metricas>;
   };
-  teste: { metodo: string; metricas: Metricas } | null;
+  teste: {
+    dia?: string;
+    sha256?: string;
+    metodo: string;
+    metricas: Metricas;
+  } | null;
 };
 const metodos: Record<string, string> = {
   popularidade: "Popularidade",
@@ -120,7 +126,9 @@ function ExperimentoView() {
           <div className="dados-chave">
             <div>
               <small>Método selecionado</small>
-              <strong>{metodos[dados.validacao.campeao]}</strong>
+              <strong>
+                {metodos[dados.validacao.campeao] ?? dados.validacao.campeao}
+              </strong>
             </div>
             <div>
               <small>Ouvintes avaliados</small>
@@ -148,17 +156,29 @@ function ExperimentoView() {
                   <th>Hit Rate@5</th>
                   <th>Ouvintes com acerto</th>
                   <th>Artistas indicados</th>
+                  <th>Cobertura</th>
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(dados.validacao.metodos).map(([k, m]) => (
-                  <tr key={k}>
-                    <th>{metodos[k]}</th>
-                    <td>{pct(m.hit_rate_5)}</td>
-                    <td>{inteiro(m.acertos)}</td>
-                    <td>{inteiro(m.artistas_recomendados)}</td>
-                  </tr>
-                ))}
+                {Object.entries(dados.validacao.metodos).map(([k, m]) => {
+                  const campeao = k === dados.validacao.campeao;
+                  return (
+                    <tr key={k} className={campeao ? "campeao" : undefined}>
+                      <th>
+                        {metodos[k] ?? k}
+                        {campeao && <span className="selo">Campeão</span>}
+                      </th>
+                      <td>{pct(m.hit_rate_5)}</td>
+                      <td>{inteiro(m.acertos)}</td>
+                      <td>{inteiro(m.artistas_recomendados)}</td>
+                      <td>
+                        {m.cobertura_catalogo !== undefined
+                          ? pct(m.cobertura_catalogo)
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -166,7 +186,7 @@ function ExperimentoView() {
             <strong>Teste de 4 de dezembro</strong>
             <p>
               {dados.teste
-                ? `O modelo congelado obteve ${pct(dados.teste.metricas.hit_rate_5)} de Hit Rate@5 em ${inteiro(dados.teste.metricas.ouvintes)} ouvintes.`
+                ? `O modelo congelado (${metodos[dados.teste.metodo] ?? dados.teste.metodo}${dados.teste.sha256 ? `, versão ${dados.teste.sha256.slice(0, 12)}` : ""}) obteve ${pct(dados.teste.metricas.hit_rate_5)} de Hit Rate@5 (${inteiro(dados.teste.metricas.acertos)} de ${inteiro(dados.teste.metricas.ouvintes)} ouvintes), indicando ${inteiro(dados.teste.metricas.artistas_recomendados)} artistas${dados.teste.metricas.cobertura_catalogo !== undefined ? ` (${pct(dados.teste.metricas.cobertura_catalogo)} do catálogo)` : ""}.`
                 : "Resultado pendente da coleta do dia completo e da avaliação do modelo congelado."}
             </p>
           </div>
@@ -474,7 +494,7 @@ function Descobrir() {
           {sugestoes.length ? (
             <>
               <p className="criterio">
-                Cinco indicações por {metodos[metodo].toLowerCase()}.
+                Cinco indicações por {(metodos[metodo] ?? metodo).toLowerCase()}.
               </p>
               <ol className="faixas">
                 {sugestoes.map((a, i) => (

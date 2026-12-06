@@ -26,6 +26,7 @@
 !modelos/selecao.json
 !resultados/
 !resultados/validacao.json
+!resultados/teste.json
 !frontend/
 !frontend/package*.json
 !frontend/tsconfig.json

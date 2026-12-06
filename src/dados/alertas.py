@@ -112,10 +112,11 @@ def pendentes(home):
 def enviar_pendentes(home):
     fila = pendentes(home)
     if not fila:
-        return
+        return True
     config = home / "smtp-dupla.json"
     if not config.exists():
-        raise RuntimeError("Alerta em fila. Configure os endereços e o SMTP com 'alertas configurar'.")
+        print("Alerta em fila (SMTP não configurado). Use 'alertas configurar' para ativar o envio.", flush=True)
+        return False
     cfg = json.loads(config.read_text())
     falhas = []
     for p in fila:
@@ -125,6 +126,7 @@ def enviar_pendentes(home):
             falhas.append(f"{p.stem[:10]} ({type(exc).__name__})")
     if falhas:
         raise RuntimeError("Entrega pendente. Confira SMTP e execute 'alertas reenviar': " + ", ".join(falhas))
+    return True
 
 
 if __name__ == "__main__":
@@ -151,5 +153,5 @@ if __name__ == "__main__":
             if len(args.detalhes) != 3:
                 parser.error("Informe DAG, execução e tarefa")
             registrar(home, *args.detalhes)
-        enviar_pendentes(home)
-        print("Fila de e-mails processada.")
+        if enviar_pendentes(home):
+            print("Fila de e-mails processada.")

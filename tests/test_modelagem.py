@@ -1,5 +1,6 @@
 """Reproduz a separação entre seleção e teste com escutas inventadas em um diretório temporário."""
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ import numpy as np
 
 from src.dados.lotes import salvar_json
 from src.modelos import pipeline
-from src.modelos.recomendador import ranking
+from src.modelos.recomendador import compactar_modelo, explicar, preparar_modelo, ranking
 
 
 class TesteModelagem(unittest.TestCase):
@@ -23,6 +24,64 @@ class TesteModelagem(unittest.TestCase):
         lista, fallback = ranking(modelo, [0, 1, 2], conhecidos=[3])
         self.assertEqual(lista.tolist(), [7, 4, 5, 6, 8])
         self.assertEqual(fallback.tolist(), [False, True, True, True, True])
+
+    def test_compactar_e_preparar_modelo_cosseno(self):
+        comum = np.array([[100, 10, 0], [10, 20, 5], [0, 5, 25]], dtype=np.int32)
+        modelo = preparar_modelo(dict(
+            metodo="cosseno",
+            ids=["a", "b", "c"],
+            nomes=["A", "B", "C"],
+            publico=np.diag(comum).copy(),
+            comum=comum,
+        ))
+        compacto = compactar_modelo(modelo)
+        self.assertNotIn("similaridade", compacto)
+        reconstruido = preparar_modelo(compacto)
+        np.testing.assert_allclose(reconstruido["similaridade"], modelo["similaridade"], rtol=1e-6, atol=1e-6)
+
+    def test_explicar_prioriza_maior_similaridade(self):
+        # Semente 0 (mainstream): 100 ouvintes, 5 em comum com o candidato 3 (similaridade menor).
+        # Semente 1 (nicho): 10 ouvintes, 4 em comum com o candidato 3 (similaridade maior).
+        comum = np.zeros((8, 8), dtype=np.int32)
+        np.fill_diagonal(comum, [100, 10, 20, 10, 8, 7, 6, 5])
+        comum[0, 3] = comum[3, 0] = 5
+        comum[1, 3] = comum[3, 1] = 4
+        modelo = preparar_modelo(dict(
+            metodo="cosseno",
+            ids=[f"art-{i}" for i in range(8)],
+            nomes=[f"Art {i}" for i in range(8)],
+            publico=np.diag(comum).copy(),
+            comum=comum,
+        ))
+        sugestoes = explicar(modelo, [0, 1, 2])
+        self.assertEqual(sugestoes[0]["id"], "art-3")
+        self.assertEqual(sugestoes[0]["artista_em_comum"], "Art 1")
+        self.assertEqual(sugestoes[0]["ouvintes_em_comum"], 4)
+
+    def test_relatorio_compativel_tolera_svd_mas_exige_exatidao_nos_demais(self):
+        base = {
+            "dia": "2026-12-03",
+            "fim_treino_exclusivo": "2026-12-03",
+            "catalogo": 2000,
+            "campeao": "cosseno",
+            "metodos": {
+                "popularidade": {"ouvintes": 100, "acertos": 10, "hit_rate_5": 0.1},
+                "cosseno": {"ouvintes": 100, "acertos": 20, "hit_rate_5": 0.2},
+                "svd": {"ouvintes": 100, "acertos": 15, "hit_rate_5": 0.15},
+            },
+        }
+        svd_proximo = json.loads(json.dumps(base))
+        svd_proximo["metodos"]["svd"]["acertos"] = 14
+        svd_proximo["metodos"]["svd"]["hit_rate_5"] = 0.1495
+        self.assertTrue(pipeline.relatorio_compativel(base, svd_proximo))
+
+        cosseno_diferente = json.loads(json.dumps(base))
+        cosseno_diferente["metodos"]["cosseno"]["acertos"] = 21
+        self.assertFalse(pipeline.relatorio_compativel(base, cosseno_diferente))
+
+        campeao_diferente = json.loads(json.dumps(base))
+        campeao_diferente["campeao"] = "svd"
+        self.assertFalse(pipeline.relatorio_compativel(base, campeao_diferente))
 
     def test_dia_aberto_bloqueia_leitura_do_banco(self):
         with self.assertRaisesRegex(ValueError, "em curso"):
@@ -35,17 +94,11 @@ class TesteModelagem(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as alteracoes:
             raiz = Path(tmp)
             dados = raiz / "dados"
+            alteracoes.enter_context(patch.dict(os.environ, {"MLFLOW_TRACKING_URI": ""}))
             alteracoes.enter_context(patch.multiple(pipeline, INICIO=inicio, VALIDACAO=validacao,
                                      TESTE=teste, DADOS=dados, MODELOS=raiz / "modelos", RESULTADOS=raiz / "resultados"))
-            historico = dados / f"de-{inicio}-ate-{teste}-exclusivo"
-            historico.mkdir(parents=True)
             # Doze ouvintes, cada um conhece seis artistas em um catálogo de doze.
             with duckdb.connect() as db:
-                db.sql("""create table treino as select u as ouvinte, 'art' || ((u+j)%12) as artista,
-                          (6-j) as total_escutas from range(12) a(u) cross join range(6) b(j)""")
-                db.sql("select ouvinte, artista, ?::date as ouvido_utc, ?::date as publicado_utc from treino",
-                       params=[inicio, inicio]).write_parquet(str(historico / "1.parquet"))
-                salvar_json(historico / "manifesto.json", dict(fim_exclusivo=str(teste), lotes=[{"lote": 1}]))
                 for dia in (validacao, teste):
                     diario = dados / "diario" / str(dia)
                     diario.mkdir(parents=True)
@@ -58,6 +111,10 @@ class TesteModelagem(unittest.TestCase):
                         aprovado.execute("""create table perfil_ouvinte_artista as select u as ouvinte,
                             'art' || ((u+j)%12) as artista, 6-j as total_escutas
                             from range(12) a(u) cross join range(6) b(j)""")
+                        aprovado.execute("""create table escutas_treino as select u as ouvinte,
+                            'art' || ((u+j)%12) as artista, 'Art ' || ((u+j)%12) as artista_exibicao,
+                            ?::timestamp as ouvido_utc, ?::timestamp as recebido_utc, ?::timestamp as publicado_utc
+                            from range(12) a(u) cross join range(6) b(j)""", [inicio, inicio, inicio])
                     salvar_json(pasta / "atual.json", dict(dia=str(dia), banco="musica.duckdb"))
             pipeline.executar("validar")
             escolha = json.loads((pipeline.MODELOS / "selecao.json").read_text())
