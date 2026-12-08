@@ -1,4 +1,4 @@
-"""Treino expansivo com seleção na validação e teste posterior do binário vencedor."""
+"""Treino em janela deslizante de 7 dias com seleção na validação e teste posterior do binário vencedor."""
 import argparse
 import hashlib
 import json
@@ -20,15 +20,26 @@ from src.modelos.recomendador import compactar_modelo, preparar_modelo
 EXPERIMENTO = "Descoberta musical · Diário"
 DIA = timedelta(days=1)
 HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
-PROTOCOLO = "2"
+JANELA_DIAS = 7
+PROTOCOLO = "3"
+
+
+def inicio_treino(validacao):
+    return max(p.INICIO, validacao - timedelta(days=JANELA_DIAS))
 
 
 def fontes(teste):
     validacao = teste - DIA
-    historico = p.DADOS / f"de-{p.INICIO}-ate-{p.TESTE}-exclusivo"
-    arquivos = arquivos_da_particao(historico, p.TESTE)
-    pastas = [historico]
-    dia = min(validacao, p.TESTE)
+    inicio = inicio_treino(validacao)
+    arquivos = []
+    pastas = []
+    if inicio < p.TESTE:
+        historico = p.DADOS / f"de-{p.INICIO}-ate-{p.TESTE}-exclusivo"
+        arquivos.extend(arquivos_da_particao(historico, p.TESTE))
+        pastas.append(historico)
+        dia = min(validacao, p.TESTE)
+    else:
+        dia = inicio
     while dia <= teste:
         pasta = p.DADOS / "diario" / str(dia)
         if not p.banco_aprovado(dia).is_file():
@@ -80,6 +91,8 @@ def publicar_campeao(binario, metodo, validacao, teste, catalogo, resultados, me
             "sha256": digest,
             "metodo": metodo,
             "catalogo": catalogo,
+            "inicio_treino_utc": str(inicio_treino(validacao)),
+            "janela_dias": JANELA_DIAS,
             "corte_utc": str(validacao),
             "dia_teste": str(teste),
             "origem": "diario",
@@ -147,6 +160,7 @@ def executar(teste, rodada=None):
     if teste < p.TESTE:
         raise ValueError(f"O primeiro dia de teste diário é {p.TESTE}")
     validacao = teste - DIA
+    inicio = inicio_treino(validacao)
     arquivos, manifestos = fontes(teste)
     assinatura = hashlib.sha256(json.dumps(manifestos, sort_keys=True).encode()).hexdigest()
     pasta = p.MODELOS / "mlflow" / "diario" / str(teste)
@@ -162,11 +176,12 @@ def executar(teste, rodada=None):
             tags["execucao_airflow"] = rodada
         with mlflow.start_run(run_name=f"{teste} · em avaliação", tags=tags) as run, tempfile.TemporaryDirectory(dir=pasta) as tmp:
             area = Path(tmp)
-            mlflow.log_params(dict(inicio_treino=str(p.INICIO), fim_treino_exclusivo=str(validacao),
-                                   validacao=str(validacao), teste=str(teste), hora_previsao_utc=str(HORA)))
+            mlflow.log_params(dict(inicio_treino=str(inicio), fim_treino_exclusivo=str(validacao),
+                                   janela_dias=JANELA_DIAS, validacao=str(validacao), teste=str(teste),
+                                   hora_previsao_utc=str(HORA)))
             mlflow.log_dict(manifestos, "manifestos.json")
             banco = construir_banco(area, p.DADOS / "diario" / str(validacao), arquivos,
-                                    inicio_treino_utc=str(p.INICIO), inicio_validacao_utc=str(validacao),
+                                    inicio_treino_utc=str(inicio), inicio_validacao_utc=str(validacao),
                                     limite_publicacao_treino_utc=str(datetime.combine(validacao, HORA)))
             mlflow.log_artifact(str(area / "target/run_results.json"), artifact_path="dbt")
             with duckdb.connect(str(banco), read_only=True, config={"threads": "2", "memory_limit": "512MB"}) as db:

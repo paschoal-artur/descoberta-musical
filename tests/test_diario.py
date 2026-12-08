@@ -82,6 +82,8 @@ class TesteDiario(unittest.TestCase):
             atual = json.loads((destino / "atual.json").read_text())
             self.assertEqual(atual["dia_teste"], "2026-12-07")
             self.assertEqual(atual["corte_utc"], "2026-12-06")
+            self.assertEqual(atual["inicio_treino_utc"], "2026-11-29")
+            self.assertEqual(atual["janela_dias"], 7)
             self.assertEqual(atual["origem"], "diario")
             self.assertEqual(pipeline.sha256(destino / atual["arquivo"]), atual["sha256"])
 
@@ -128,3 +130,30 @@ class TesteDiario(unittest.TestCase):
             )
             self.assertFalse(recusado_teste["promovido"])
             self.assertEqual(recusado_teste["motivo"], "criterio_qualidade_nao_atingido")
+
+    def test_janela_deslizante_limita_treino_a_sete_dias_e_descarta_historico_antigo(self):
+        inicio, primeiro = date(2020, 11, 29), date(2020, 12, 4)
+        teste = date(2020, 12, 13)
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(pipeline, INICIO=inicio, TESTE=primeiro, DADOS=Path(tmp)):
+            self.assertEqual(diario.inicio_treino(date(2020, 12, 3)), date(2020, 11, 29))
+            self.assertEqual(diario.inicio_treino(date(2020, 12, 7)), date(2020, 11, 30))
+            self.assertEqual(diario.inicio_treino(date(2020, 12, 12)), date(2020, 12, 5))
+
+            dados = pipeline.DADOS
+            # Não cria `historico` nem `2020-12-04` para garantir que são descartados após 7 dias.
+            for dia_num in range(5, 14):
+                dia = date(2020, 12, dia_num)
+                pasta = dados / "diario" / str(dia)
+                pasta.mkdir(parents=True)
+                salvar_json(pasta / "manifesto.json", {"fim_exclusivo": str(dia + diario.DIA), "lotes": [{"lote": dia_num}]})
+                banco = dados / "dbt" / str(dia)
+                banco.mkdir(parents=True)
+                (banco / "dia.duckdb").touch()
+                salvar_json(banco / "atual.json", {"dia": str(dia), "banco": "dia.duckdb"})
+
+            arquivos, recibos = diario.fontes(teste)
+            esperados_treino = [dados / f"diario/2020-12-{d:02d}" for d in range(5, 12)]
+            self.assertEqual([Path(a).parent for a in arquivos], esperados_treino)
+            self.assertEqual(len(arquivos), 7)
+            self.assertNotIn("diario/2020-12-04", recibos)
+            self.assertEqual(set(recibos), {f"diario/2020-12-{d:02d}" for d in range(5, 14)})
