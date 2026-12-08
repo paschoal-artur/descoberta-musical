@@ -44,6 +44,11 @@ class ArtistaItem(BaseModel):
     nome: str
 
 
+class ConexaoArtista(BaseModel):
+    artista: str
+    ouvintes_em_comum: int = Field(ge=0, description="Ouvintes que escutaram a sugestão e este artista no treino.")
+
+
 class SugestaoItem(BaseModel):
     id: str
     nome: str
@@ -51,6 +56,7 @@ class SugestaoItem(BaseModel):
     ouvintes: int
     artista_em_comum: str | None = None
     ouvintes_em_comum: int | None = None
+    conexoes: list[ConexaoArtista] = Field(description="Público em comum com cada escolha, na ordem do pedido. Vazio nas sugestões por popularidade.")
 
 
 class RecomendacoesResposta(BaseModel):

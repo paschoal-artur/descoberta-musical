@@ -9,7 +9,7 @@ type Sugestao = Artista & {
   origem: string;
   ouvintes: number;
   artista_em_comum: string | null;
-  ouvintes_em_comum: number | null;
+  conexoes?: { artista: string; ouvintes_em_comum: number }[];
 };
 type Metricas = {
   ouvintes: number;
@@ -494,7 +494,9 @@ function Descobrir() {
           {sugestoes.length ? (
             <>
               <p className="criterio">
-                Cinco indicações por {(metodos[metodo] ?? metodo).toLowerCase()}.
+                {metodo === "cosseno"
+                  ? "O modelo soma a afinidade de cada sugestão com os três artistas que você escolheu. A afinidade leva em conta o tamanho de cada público."
+                  : `Cinco indicações por ${(metodos[metodo] ?? metodo).toLowerCase()}.`}
               </p>
               <ol className="faixas">
                 {sugestoes.map((a, i) => (
@@ -506,9 +508,25 @@ function Descobrir() {
                         {a.origem === "popularidade"
                           ? `Popular no catálogo · ${inteiro(a.ouvintes)} ouvintes`
                           : a.artista_em_comum
-                            ? `${inteiro(a.ouvintes_em_comum!)} ouvintes também ouviram ${a.artista_em_comum}`
-                            : "Afinidade com o perfil do trio"}
+                            ? `Maior afinidade com ${a.artista_em_comum}`
+                            : "Sugestão por afinidade com o trio"}
                       </small>
+                      {a.origem === "afinidade" && a.conexoes?.length === 3 && (
+                        <details className="conexoes">
+                          <summary aria-label={`Ver conexões com o trio para ${a.nome}`}>
+                            Ver conexões com o trio
+                          </summary>
+                          <p>Cada linha conta quem ouviu {a.nome} e o artista indicado durante o treino.</p>
+                          <dl>
+                            {a.conexoes.map((c) => (
+                              <div key={c.artista}>
+                                <dt>{c.artista}</dt>
+                                <dd>{inteiro(c.ouvintes_em_comum)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      )}
                     </div>
                   </li>
                 ))}

@@ -57,6 +57,14 @@ class TesteModelagem(unittest.TestCase):
         self.assertEqual(sugestoes[0]["id"], "art-3")
         self.assertEqual(sugestoes[0]["artista_em_comum"], "Art 1")
         self.assertEqual(sugestoes[0]["ouvintes_em_comum"], 4)
+        self.assertEqual(sugestoes[0]["conexoes"], [
+            {"artista": "Art 0", "ouvintes_em_comum": 5},
+            {"artista": "Art 1", "ouvintes_em_comum": 4},
+            {"artista": "Art 2", "ouvintes_em_comum": 0},
+        ])
+        for sugestao in sugestoes[1:]:
+            self.assertEqual(sugestao["origem"], "popularidade")
+            self.assertEqual(sugestao["conexoes"], [])
 
     def test_relatorio_compativel_tolera_svd_mas_exige_exatidao_nos_demais(self):
         base = {

@@ -62,5 +62,9 @@ def explicar(modelo, sementes):
             "ouvintes": int(modelo["publico"][indice]),
             "artista_em_comum": modelo["nomes"][origem] if afinidade and n else None,
             "ouvintes_em_comum": n if afinidade and n else None,
+            "conexoes": [
+                {"artista": modelo["nomes"][semente], "ouvintes_em_comum": int(total)}
+                for semente, total in zip(sementes, contagens)
+            ] if afinidade else [],
         })
     return sugestoes

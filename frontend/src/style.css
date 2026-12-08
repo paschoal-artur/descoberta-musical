@@ -36,6 +36,7 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
+summary:focus-visible,
 input:focus-visible {
   outline: 3px solid #9b5128;
   outline-offset: 3px;
@@ -432,6 +433,31 @@ p {
   font-size: 13px;
   color: var(--fraco);
   line-height: 1.45;
+}
+.conexoes {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.conexoes summary {
+  width: fit-content;
+  color: var(--laranja);
+  cursor: pointer;
+}
+.conexoes p {
+  margin: 8px 0;
+  color: var(--fraco);
+}
+.conexoes dl {
+  margin: 0;
+}
+.conexoes dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+.conexoes dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 .experimento {
   padding: 18px 0;

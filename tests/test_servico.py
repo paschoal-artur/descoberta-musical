@@ -52,6 +52,11 @@ class TesteServico(unittest.TestCase):
         self.assertTrue(nomes.isdisjoint(trio))
         self.assertEqual(dados["versao"], self.consulta("/saude")["versao"])
         self.assertEqual(dados["metodo"], self.consulta("/experimento")["validacao"]["campeao"])
+        for sugestao in dados["sugestoes"]:
+            with self.subTest(artista=sugestao["nome"]):
+                self.assertEqual([c["artista"].lower() for c in sugestao["conexoes"]], trio)
+                principal = next(c for c in sugestao["conexoes"] if c["artista"] == sugestao["artista_em_comum"])
+                self.assertEqual(principal["ouvintes_em_comum"], sugestao["ouvintes_em_comum"])
 
     def test_recusa_duplicatas_desconhecidos_e_quantidade_errada(self):
         for trio in (["radiohead"] * 3, ["radiohead", "linkin park", "artista-inexistente-teste"], ["radiohead"]):
