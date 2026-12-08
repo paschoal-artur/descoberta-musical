@@ -28,6 +28,7 @@
 !resultados/
 !resultados/validacao.json
 !resultados/teste.json
+!resultados/treino-integral-*.json
 !frontend/
 !frontend/package*.json
 !frontend/tsconfig.json

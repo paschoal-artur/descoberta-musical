@@ -241,6 +241,36 @@ def criar_app(
                 teste = dados
         return {"validacao": validacao, "teste": teste, "dia_teste": "2026-12-04", "vagas_trio": 0}
 
+    @app.get("/experimento/atual", summary="Validação e teste da versão servida pela API")
+    def experimento_atual():
+        estado = sincronizar_modelo(app)
+        ref = estado["selecao"]
+        if ref["origem"] == "oficial":
+            return {**experimento(), "origem": "oficial", "versao": ref["sha256"][:12]}
+
+        medidas = ref.get("avaliacao")
+        if medidas is None:
+            # Publicações anteriores guardavam apenas as duas taxas no ponteiro.
+            nome = f"treino-integral-{ref['dia_teste']}.json"
+            for pasta in (resultados, resultados_base):
+                caminho = pasta / nome
+                if caminho.is_file():
+                    relatorio = json.loads(caminho.read_text())
+                    if (relatorio["sha256"] == ref["sha256"] and relatorio["dia_teste"] == ref["dia_teste"]
+                            and relatorio["dia_validacao"] == ref["corte_utc"]):
+                        medidas = relatorio
+                        break
+        if medidas is None:
+            raise HTTPException(404, "As métricas detalhadas desta publicação ainda não estão disponíveis.")
+        metodo = estado["modelo"]["metodo"]
+        return {
+            "origem": ref["origem"], "versao": ref["sha256"][:12],
+            "validacao": {"dia": ref["corte_utc"], "campeao": metodo, "catalogo": len(estado["modelo"]["ids"]),
+                          "metodos": medidas["validacao"]},
+            "teste": {"dia": ref["dia_teste"], "sha256": ref["sha256"], "metodo": metodo,
+                      "metricas": medidas["teste"]},
+        }
+
     if interface.is_dir():
         app.mount("/", StaticFiles(directory=interface, html=True), name="react")
     return app

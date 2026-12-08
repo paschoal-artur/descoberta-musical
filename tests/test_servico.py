@@ -172,6 +172,8 @@ class TesteServico(unittest.TestCase):
                 self.assertEqual(saude_inicial["origem"], "oficial")
                 self.assertEqual(saude_inicial["versao"], oficial["sha256"][:12])
                 self.assertEqual(saude_inicial["artistas"], 2000)
+                with urlopen(url + "/experimento/atual", timeout=4) as resp:
+                    self.assertEqual(json.load(resp)["origem"], "oficial")
 
                 tmp_joblib = pasta_diario / "modelo.tmp"
                 joblib.dump(modelo_diario, tmp_joblib, compress=3)
@@ -196,6 +198,22 @@ class TesteServico(unittest.TestCase):
                 self.assertEqual(saude_diario["corte_utc"], "2026-12-04")
                 self.assertEqual(saude_diario["dia_teste"], "2026-12-05")
                 self.assertEqual(saude_diario["artistas"], 8)
+
+                with self.assertRaises(HTTPError) as indisponivel:
+                    urlopen(url + "/experimento/atual", timeout=4)
+                self.assertEqual(indisponivel.exception.code, 404)
+
+                ref = json.loads((pasta_diario / "atual.json").read_text())
+                metrica = {"ouvintes": 10, "acertos": 2, "hit_rate_5": 0.2, "artistas_recomendados": 5,
+                           "cobertura_catalogo": 0.625, "vagas_completadas_por_popularidade": 0}
+                ref["avaliacao"] = {"validacao": {"cosseno": metrica}, "teste": metrica}
+                salvar_json(pasta_diario / "atual.json", ref)
+                with urlopen(url + "/experimento/atual", timeout=4) as resp:
+                    relatorio = json.load(resp)
+                self.assertEqual(relatorio["versao"], digest[:12])
+                self.assertEqual(relatorio["validacao"]["catalogo"], 8)
+                self.assertEqual(relatorio["validacao"]["metodos"], {"cosseno": metrica})
+                self.assertEqual(relatorio["teste"]["metricas"], metrica)
 
                 with urlopen(url + "/artistas?q=alfa", timeout=4) as resp:
                     busca = json.load(resp)

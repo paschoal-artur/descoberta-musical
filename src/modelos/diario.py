@@ -98,6 +98,7 @@ def publicar_campeao(binario, metodo, validacao, teste, catalogo, resultados, me
             "dia_teste": str(teste),
             "origem": "diario",
             "publicado_em_utc": datetime.now(timezone.utc).isoformat(),
+            "avaliacao": {"validacao": resultados, "teste": metricas_teste},
             "hit_rate_5_validacao": resultados[metodo]["hit_rate_5"],
             "hit_rate_5_teste": metricas_teste["hit_rate_5"],
         }
@@ -170,7 +171,8 @@ def restaurar_publicacao(run, pasta, teste):
         atual = json.loads(referencia.read_text())
         if atual["dia_teste"] > str(teste):
             return
-        if atual["sha256"] == parametros["sha256"] and (destino / atual["arquivo"]).is_file():
+        if (atual.get("avaliacao") and atual["dia_teste"] == str(teste)
+                and atual["sha256"] == parametros["sha256"] and (destino / atual["arquivo"]).is_file()):
             if p.sha256(destino / atual["arquivo"]) == parametros["sha256"]:
                 return
     cliente = mlflow.MlflowClient()

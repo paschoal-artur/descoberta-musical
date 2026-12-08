@@ -85,6 +85,7 @@ class TesteDiario(unittest.TestCase):
             self.assertEqual(atual["inicio_treino_utc"], "2026-11-29")
             self.assertEqual(atual["janela_dias"], 7)
             self.assertEqual(atual["origem"], "diario")
+            self.assertEqual(atual["avaliacao"], {"validacao": resultados, "teste": teste_ok})
             self.assertEqual(pipeline.sha256(destino / atual["arquivo"]), atual["sha256"])
 
             mantidos = sorted(p.name for p in destino.glob("campeao-*.joblib"))

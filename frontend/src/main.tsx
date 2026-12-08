@@ -21,6 +21,8 @@ type Metricas = {
   vagas_completadas_por_popularidade: number;
 };
 type Experimento = {
+  origem?: string;
+  versao?: string;
   validacao: {
     dia: string;
     campeao: string;
@@ -145,28 +147,45 @@ function Icone({
   );
 }
 function ExperimentoView() {
+  const [original, setOriginal] = useState(false);
+  return (
+    <section className="experimento">
+      <h1>Experimento</h1>
+      <div className="selecionar-relatorio" role="group" aria-label="Escolher relatório">
+        <button aria-pressed={!original} onClick={() => setOriginal(false)}>Modelo em uso</button>
+        <button aria-pressed={original} onClick={() => setOriginal(true)}>Experimento original</button>
+      </div>
+      <Relatorio key={String(original)} original={original} />
+    </section>
+  );
+}
+
+function Relatorio({ original }: { original: boolean }) {
   const [dados, setDados] = useState<Experimento | null>(null);
   const [erro, setErro] = useState(false);
   const [tentativa, tentar] = useState(0);
   useEffect(() => {
     const c = new AbortController();
     setErro(false);
-    consultar<Experimento>("/experimento", { signal: c.signal })
+    consultar<Experimento>(original ? "/experimento" : "/experimento/atual", { signal: c.signal, cache: "no-store" })
       .then(setDados)
       .catch(() => {
         if (!c.signal.aborted) setErro(true);
       });
     return () => c.abort();
-  }, [tentativa]);
+  }, [tentativa, original]);
   return (
-    <section className="experimento">
-      <h1>Experimento</h1>
-      <p className="abertura">
-        Resultados do experimento original por nome de artista. Na validação, três modelos tentaram antecipar quais artistas cada ouvinte descobriria. O vencedor seguiu para o teste no dia seguinte.
-      </p>
+    <>
+      {dados && (
+        <p className="abertura">
+          {original ? "Relatório histórico do primeiro experimento, que identificava artistas pelo nome."
+            : dados.origem === "diario" ? `Rodada diária em uso na API · versão ${dados.versao}`
+            : `A API está usando o modelo do experimento original · versão ${dados.versao}`}
+        </p>
+      )}
       {erro ? (
         <p role="alert">
-          O relatório está indisponível.{" "}
+          As métricas deste relatório estão indisponíveis.{" "}
           <button className="link" onClick={() => tentar(tentativa + 1)}>
             Tentar novamente
           </button>
@@ -183,7 +202,7 @@ function ExperimentoView() {
               </strong>
             </div>
             <div>
-              <small>Ouvintes avaliados</small>
+              <small>Ouvintes na validação</small>
               <strong>
                 {inteiro(
                   dados.validacao.metodos[dados.validacao.campeao].ouvintes,
@@ -236,15 +255,14 @@ function ExperimentoView() {
           </div>
           <div className="nota">
             <strong>{dados.teste?.dia ? `Teste de ${dataExtenso(dados.teste.dia)}` : "Teste do campeão"}</strong>
-            <p>
-              {dados.teste
-                ? `O modelo congelado (${metodos[dados.teste.metodo] ?? dados.teste.metodo}${dados.teste.sha256 ? `, versão ${dados.teste.sha256.slice(0, 12)}` : ""}) obteve ${pct(dados.teste.metricas.hit_rate_5)} de Hit Rate@5 (${inteiro(dados.teste.metricas.acertos)} de ${inteiro(dados.teste.metricas.ouvintes)} ouvintes), indicando ${inteiro(dados.teste.metricas.artistas_recomendados)} artistas${dados.teste.metricas.cobertura_catalogo !== undefined ? ` (${pct(dados.teste.metricas.cobertura_catalogo)} do catálogo)` : ""}.`
-                : "Resultado pendente da coleta do dia completo e da avaliação do modelo congelado."}
-            </p>
+            {dados.teste ? <>
+              <p><b>{pct(dados.teste.metricas.hit_rate_5)} de Hit Rate@5</b> · {inteiro(dados.teste.metricas.acertos)} de {inteiro(dados.teste.metricas.ouvintes)} ouvintes receberam pelo menos uma indicação que escutaram no dia de teste.</p>
+              <p>O campeão indicou {inteiro(dados.teste.metricas.artistas_recomendados)} artistas distintos{dados.teste.metricas.cobertura_catalogo !== undefined && `, cobrindo ${pct(dados.teste.metricas.cobertura_catalogo)} do catálogo`}.</p>
+            </> : <p>A avaliação do campeão está pendente.</p>}
           </div>
         </>
       )}
-    </section>
+    </>
   );
 }
 
@@ -253,6 +271,7 @@ function Descobrir() {
   const [texto, setTexto] = useState("");
   const [foco, setFoco] = useState(false);
   const [opcoes, setOpcoes] = useState<Artista[]>([]);
+  const [catalogo, setCatalogo] = useState<number | null>(null);
   const [inspiracao, setInspiracao] = useState<Artista[]>([]);
   const [buscaErro, setBuscaErro] = useState(false);
   const [buscando, setBuscando] = useState(false);
@@ -273,6 +292,8 @@ function Descobrir() {
   }, [sugestoes]);
   useEffect(() => {
     const c = new AbortController();
+    consultar<{ artistas: number }>("/saude", { signal: c.signal, cache: "no-store" })
+      .then(s => setCatalogo(s.artistas)).catch(() => {});
     consultar<Artista[]>("/artistas?limite=6", { signal: c.signal })
       .then(setInspiracao)
       .catch(() => {});
@@ -390,7 +411,7 @@ function Descobrir() {
                 setFoco(false);
             }}
           >
-            <label htmlFor="busca">Buscar no catálogo</label>
+            <label htmlFor="busca">Buscar no catálogo{catalogo !== null && <span className="tamanho-catalogo"> · {inteiro(catalogo)} artistas</span>}</label>
             <div className="caixa-busca">
               <Icone nome="busca" />
               <input

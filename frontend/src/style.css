@@ -42,6 +42,10 @@ main { flex: 1; padding-block: clamp(32px, 5vw, 72px); }
   line-height: .94;
 }
 .introducao h1 { max-width: 9ch; }
+.selecionar-relatorio { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+.selecionar-relatorio button { font: inherit; padding: 7px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
+.selecionar-relatorio button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; }
+.tamanho-catalogo { color: var(--muted); font-weight: 400; }
 .introducao > p, .abertura { color: var(--muted); font-size: clamp(16px, 1.3vw, 18px); line-height: 1.5; margin-top: 18px; max-width: 43ch; }
 .selecao { margin-top: clamp(25px, 3vw, 40px); padding-top: 19px; border-top: 1px solid var(--line); }
 .titulo-painel, .titulo-resultado { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
