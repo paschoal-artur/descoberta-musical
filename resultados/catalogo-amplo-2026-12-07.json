@@ -1,0 +1,53 @@
+{
+  "teste": "2026-12-07",
+  "validacao_referencia": "2026-12-06",
+  "inicio_treino": "2026-11-29",
+  "metodo": "cosseno",
+  "vagas_trio": 2,
+  "identidade": "mbid",
+  "amostra_pedida": null,
+  "ouvintes_treino_identificados": 45007,
+  "pares_ouvinte_artista": 2391697,
+  "creditos_treino": 9059249,
+  "escutas_treino": 10030870,
+  "elegiveis_atual": 22628,
+  "elegiveis_completo": 25733,
+  "ouvintes_pareados": 22628,
+  "bytes_indices_completos_e_normas": 40146820,
+  "bytes_bloco_tres_afinidades": 2549448,
+  "ms_p50_calculo_tres_listas": 24.09745349905279,
+  "catalogos": {
+    "atual": {
+      "artistas": 2000,
+      "creditos_cobertos": 4784100,
+      "acertos": 2507,
+      "hit_rate_5": 0.11079193919038359,
+      "acerta_so_este": 0,
+      "acerta_so_atual": 0
+    },
+    "minimo_cinco": {
+      "artistas": 60979,
+      "creditos_cobertos": 8442642,
+      "acertos": 2517,
+      "hit_rate_5": 0.11123386954216015,
+      "acerta_so_este": 160,
+      "acerta_so_atual": 150
+    },
+    "completo": {
+      "artistas": 212454,
+      "creditos_cobertos": 9059249,
+      "acertos": 2514,
+      "hit_rate_5": 0.11110129043662718,
+      "acerta_so_este": 160,
+      "acerta_so_atual": 153
+    }
+  },
+  "manifestos": {
+    "de-2026-11-29-ate-2026-12-04-exclusivo": "c2caf791f4eb8a243b3eb177ea4300f7c4343a8d58850b81e84a496484d97128",
+    "diario/2026-12-04": "e146de137d41c8b64ec5106b29384915212002d2f0c02b0e269de4185ac47f00",
+    "diario/2026-12-05": "08cbb07731463efc688aa6cd37549fa7fdad75dc0c1a176eea4d1c24da4ed08a",
+    "diario/2026-12-06": "9792e17d4760973ab5ecbb38f4b3cd88db17a3efaa8a213cf49621235c9387b6",
+    "diario/2026-12-07": "6ad29c4b6dff169fda2e01a29f4d40b0217de1f21823fe374cf69d155578544a"
+  },
+  "escutas_com_identidade": 8188981
+}

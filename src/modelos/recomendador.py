@@ -44,6 +44,11 @@ def ranking(modelo, sementes, conhecidos=(), quantidade=5, *, vagas_trio=0):
         return melhores, np.zeros(len(melhores), dtype=bool)
     preparar_modelo(modelo)
     afinidades = modelo["similaridade"][list(sementes)]
+    return ordenar_afinidades(afinidades, indices, quantidade, vagas_trio)
+
+
+def ordenar_afinidades(afinidades, indices, quantidade, vagas_trio):
+    """Ordena os candidatos elegíveis, com os índices já em ordem de desempate."""
     soma = afinidades.sum(axis=0)
     ordem = indices[np.argsort(-soma[indices], kind="stable")]
     melhores = ordem[:quantidade]

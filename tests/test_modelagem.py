@@ -11,9 +11,11 @@ from unittest.mock import patch
 
 import duckdb
 import numpy as np
+from scipy.sparse import csr_matrix
 
 from src.dados.lotes import salvar_json
 from src.modelos import pipeline
+from src.modelos.catalogo_amplo import CossenoPorTrio, recomendar
 from src.modelos.recomendador import compactar_modelo, explicar, preparar_modelo, ranking
 
 
@@ -44,6 +46,24 @@ class TesteModelagem(unittest.TestCase):
         self.assertEqual(lista(2), [3, 4, 5, 10, 6])
         pesos[2, 10] = 0
         self.assertEqual(lista(2), lista(0))
+
+    def test_cosseno_sob_demanda_preserva_afinidades_desempates_e_preenchimento(self):
+        escutas = np.eye(12, dtype=np.int32)
+        escutas[0, [3, 4, 5, 7]] = 10
+        escutas[1, [3, 4, 8]] = 3
+        escutas[2, [3, 4, 9]] = 7
+        presenca = (escutas > 0).astype(np.int32)
+        comum = presenca.T @ presenca
+        denso = preparar_modelo(dict(ids=list(range(12)), metodo="cosseno", comum=comum, publico=np.diag(comum)))
+        esparso = CossenoPorTrio(csr_matrix(escutas))
+        for trio in (np.array([0, 1, 2]), np.array([6, 10, 11])):
+            conhecidos = np.union1d(trio, [5])
+            livres = np.ones(12, dtype=bool)
+            livres[conhecidos] = False
+            afinidades = esparso.afinidades(trio)
+            np.testing.assert_array_equal(afinidades, denso["similaridade"][trio])
+            esperado, _ = ranking(denso, trio, conhecidos, vagas_trio=2)
+            np.testing.assert_array_equal(recomendar(afinidades, livres, 12), esperado)
 
     def test_compactar_e_preparar_modelo_cosseno(self):
         comum = np.array([[100, 10, 0], [10, 20, 5], [0, 5, 25]], dtype=np.int32)

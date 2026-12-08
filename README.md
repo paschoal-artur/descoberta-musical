@@ -78,6 +78,20 @@ O experimento **Descoberta musical · Créditos de artistas** compara o catálog
 
 Na comparação de 04 a 07/12, a base pareada somou 78.788 avaliações de ouvinte por dia. O catálogo por nome acertou 11.290 vezes (14,33%) e o catálogo por MBID, 12.503 (15,87%). No treino fixo que alimentou essa comparação, 4.760.236 escutas já continham pelo menos um MBID, 392.114 receberam créditos por correspondência de grafia e 1.073.358 ficaram sem identificação de artista.
 
+## Cosseno com o catálogo completo
+
+No teste de 07/12, os três catálogos receberam os mesmos trios dos 22.628 ouvintes do experimento diário. A avaliação exclui os artistas que cada pessoa já conhecia. Cada par ouvinte–artista conta uma vez. Para calcular o cosseno, o índice recupera quem ouviu cada artista do trio e conta quais outros artistas essas pessoas ouviram. Com os 2.000 artistas originais, as cinco indicações coincidiram com a referência para cada ouvinte.
+
+| Candidatos da janela de treino | Artistas | Ouvintes com acerto | Hit Rate@5 |
+|---|---:|---:|---:|
+| Top 2.000 | 2.000 | 2.507 | 11,08% |
+| Todos com pelo menos cinco ouvintes | 60.979 | 2.517 | 11,12% |
+| Todos os IDs de artista observados | 212.454 | 2.514 | 11,11% |
+
+Dos 10.030.870 eventos de treino, 8.188.981 tinham créditos de artista resolvidos. Os dois índices numéricos e as normas para o catálogo completo ocuparam 40,15 MB. O bloco com três linhas de afinidade ocupa 2,55 MB. Essas medidas descrevem os arrays. O processo também usa memória para os dados, o cálculo temporário e a avaliação.
+
+Para repetir, rode `.venv-modelos/bin/python -m src.modelos.catalogo_amplo 2026-12-07`. Com `MLFLOW_TRACKING_URI` configurada, o resultado aparece em **Descoberta musical · Catálogo ampliado**. O experimento mede o efeito de ampliar os candidatos em um dia de teste. A seleção e a publicação no serviço seguem o protocolo diário. [Resultado da comparação](resultados/catalogo-amplo-2026-12-07.json)
+
 ## Histórico das coletas
 
 O [histórico diário de entrada das escutas](resultados/historico-coleta.md) mostra as contagens por lote, a publicação pelo ListenBrainz, a conferência do download e o processamento local. A tarefa de publicação atualiza o histórico. Para regenerá-lo manualmente, execute `.venv/bin/python -m src.dados.historico` na raiz do projeto.
