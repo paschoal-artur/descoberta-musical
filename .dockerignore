@@ -41,3 +41,4 @@
 !dbt/macros/
 !dbt/macros/*.sql
 !config/lotes-validacao.json
+!config/nomes-musicbrainz.csv

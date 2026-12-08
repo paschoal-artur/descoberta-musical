@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -15,13 +16,13 @@ import mlflow
 from src.dados.banco_treino import arquivos_da_particao, construir_banco
 from src.dados.lotes import salvar_json, trava
 from src.modelos import pipeline as p
-from src.modelos.recomendador import compactar_modelo, preparar_modelo
+from src.modelos.recomendador import VAGAS_TRIO, compactar_modelo, preparar_modelo, vagas_publicadas
 
-EXPERIMENTO = "Descoberta musical · Diário"
+EXPERIMENTO = "Descoberta musical · Diário por MBID"
 DIA = timedelta(days=1)
 HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
 JANELA_DIAS = 7
-PROTOCOLO = "3"
+PROTOCOLO = f"4-mbid-{JANELA_DIAS}d-cosseno-{VAGAS_TRIO}-vagas"
 
 
 def inicio_treino(validacao):
@@ -121,18 +122,18 @@ def publicar_campeao(binario, metodo, validacao, teste, catalogo, resultados, me
 
 
 def comparar(db, pasta, validacao, teste):
-    base, usuarios, contagens, presenca = p.ler_treino(db, corte=validacao)
+    base, usuarios, contagens, presenca = p.ler_treino(db, corte=validacao, usar_mbids=True)
     perfis = p.montar_avaliacao(db, validacao, base, usuarios, contagens, hora_previsao=HORA)
     resultados = {}
     melhor = None
     binario = pasta / "campeao.joblib"
     for metodo in p.METODOS:
         modelo = p.ajustar(base, presenca, metodo)
-        metricas = p.avaliar(modelo, perfis)
+        metricas = p.avaliar(modelo, perfis, vagas_trio=vagas_publicadas(modelo))
         with mlflow.start_run(run_name=f"{validacao} · {metodo}", nested=True,
                               tags={"etapa": "validacao", "data_teste": str(teste)}):
-            mlflow.log_params(dict(metodo=metodo, validacao=str(validacao), fim_treino_exclusivo=str(validacao),
-                                   catalogo=len(base["ids"]), sementes=3, sugestoes=5,
+            mlflow.log_params(dict(metodo=metodo, identidade_artista="mbid", validacao=str(validacao), fim_treino_exclusivo=str(validacao),
+                                   vagas_trio=vagas_publicadas(modelo), catalogo=len(base["ids"]), sementes=3, sugestoes=5,
                                    dimensoes_svd=p.DIMENSOES if metodo == "svd" else 0))
             mlflow.log_metrics(metricas)
         resultados[metodo] = metricas
@@ -144,8 +145,8 @@ def comparar(db, pasta, validacao, teste):
     del perfis
     modelo = preparar_modelo(joblib.load(binario))
     teste_perfis = p.montar_avaliacao(db, teste, base, usuarios, contagens, hora_previsao=HORA)
-    metricas_teste = p.avaliar(modelo, teste_perfis)
-    mlflow.log_params({"campeao": melhor, "sha256": p.sha256(binario)})
+    metricas_teste = p.avaliar(modelo, teste_perfis, vagas_trio=vagas_publicadas(modelo))
+    mlflow.log_params({"campeao": melhor, "sha256": p.sha256(binario), "vagas_trio_teste": vagas_publicadas(modelo)})
     mlflow.log_metric("validacao_hit_rate_5", resultados[melhor]["hit_rate_5"])
     mlflow.log_metrics({f"teste_{k}": v for k, v in metricas_teste.items()})
     mlflow.log_artifact(str(binario), artifact_path="modelo")
@@ -161,12 +162,15 @@ def executar(teste, rodada=None):
         raise ValueError(f"O primeiro dia de teste diário é {p.TESTE}")
     validacao = teste - DIA
     inicio = inicio_treino(validacao)
+    # Uma instalação atualizada pode já ter bancos aprovados sobre Parquets v2.
+    subprocess.run([str(p.RAIZ / ".venv/bin/python"), str(p.RAIZ / "src/dados/coleta.py"),
+                    "migrar-creditos", "--fim-exclusivo", str(teste + DIA)], check=True)
     arquivos, manifestos = fontes(teste)
     assinatura = hashlib.sha256(json.dumps(manifestos, sort_keys=True).encode()).hexdigest()
     pasta = p.MODELOS / "mlflow" / "diario" / str(teste)
     with trava(pasta):
         experimento = p.abrir_experimento(EXPERIMENTO, "artefatos-diarios")
-        tags = dict(etapa="campeonato", data_teste=str(teste), dados_sha256=assinatura, protocolo=PROTOCOLO)
+        tags = dict(etapa="campeonato", data_teste=str(teste), dados_sha256=assinatura, nomes_sha256=p.sha256(p.NOMES_MBID), protocolo=PROTOCOLO)
         filtro = " and ".join(f"tags.{k} = '{v}'" for k, v in tags.items())
         anteriores = mlflow.MlflowClient().search_runs([experimento], filtro + " and attributes.status = 'FINISHED'")
         if anteriores:
@@ -176,7 +180,7 @@ def executar(teste, rodada=None):
             tags["execucao_airflow"] = rodada
         with mlflow.start_run(run_name=f"{teste} · em avaliação", tags=tags) as run, tempfile.TemporaryDirectory(dir=pasta) as tmp:
             area = Path(tmp)
-            mlflow.log_params(dict(inicio_treino=str(inicio), fim_treino_exclusivo=str(validacao),
+            mlflow.log_params(dict(identidade_artista="mbid", inicio_treino=str(inicio), fim_treino_exclusivo=str(validacao),
                                    janela_dias=JANELA_DIAS, validacao=str(validacao), teste=str(teste),
                                    hora_previsao_utc=str(HORA)))
             mlflow.log_dict(manifestos, "manifestos.json")
@@ -185,7 +189,11 @@ def executar(teste, rodada=None):
                                     limite_publicacao_treino_utc=str(datetime.combine(validacao, HORA)))
             mlflow.log_artifact(str(area / "target/run_results.json"), artifact_path="dbt")
             with duckdb.connect(str(banco), read_only=True, config={"threads": "2", "memory_limit": "512MB"}) as db:
-                mlflow.log_metric("escutas_treino", db.execute("select count(*) from escutas_treino").fetchone()[0])
+                escutas, com_varios = db.execute("""select count(*), count_if(len(artist_credit_mbids) > 1)
+                                                    from escutas_treino""").fetchone()
+                creditos = db.execute("select sum(total_escutas) from perfil_ouvinte_mbid").fetchone()[0]
+                mlflow.log_metrics({"escutas_treino": escutas, "escutas_com_varios_mbids": com_varios,
+                                    "creditos_artista_treino": creditos})
                 comparar(db, area, validacao, teste)
             return run.info.run_id
 

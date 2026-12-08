@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/dm-sans";
-import "@fontsource/dm-serif-display/latin-400.css";
 import "./style.css";
 
 type Artista = { id: string; nome: string };
+type Conexao = { artista: string; ouvintes_em_comum: number; contribuicao?: number; afinidade?: number };
 type Sugestao = Artista & {
   origem: string;
+  criterio?: string;
   ouvintes: number;
   artista_em_comum: string | null;
-  conexoes?: { artista: string; ouvintes_em_comum: number }[];
+  conexoes?: Conexao[];
 };
 type Metricas = {
   ouvintes: number;
@@ -21,6 +22,7 @@ type Metricas = {
 };
 type Experimento = {
   validacao: {
+    dia: string;
     campeao: string;
     catalogo: number;
     metodos: Record<string, Metricas>;
@@ -38,6 +40,8 @@ const metodos: Record<string, string> = {
   svd: "SVD",
 };
 const inteiro = (v: number) => v.toLocaleString("pt-BR");
+const dataExtenso = (dia: string) =>
+  new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(dia + "T00:00:00Z"));
 const pct = (v: number) =>
   (100 * v).toLocaleString("pt-BR", {
     minimumFractionDigits: 2,
@@ -47,6 +51,56 @@ async function consultar<T>(url: string, opcoes?: RequestInit): Promise<T> {
   const r = await fetch(url, opcoes);
   if (!r.ok) throw new Error("Falha na consulta");
   return r.json();
+}
+function Explicacao({ sugestao }: { sugestao: Sugestao }) {
+  if (sugestao.origem === "popularidade") {
+    return <small>Popular no catálogo · {inteiro(sugestao.ouvintes)} ouvintes</small>;
+  }
+  const conexoes = [...(sugestao.conexoes ?? [])];
+  const comPesos = conexoes.length === 3 && conexoes.every(c => typeof c.contribuicao === "number");
+  let resumo = "Sugestão por afinidade com o trio";
+  const porMinimo = sugestao.criterio === "afinidade_minima";
+  if (porMinimo) {
+    conexoes.sort((a, b) => a.afinidade! - b.afinidade!);
+    resumo = "Tem ouvintes em comum com cada uma das suas escolhas";
+  } else if (comPesos) {
+    conexoes.sort((a, b) => b.contribuicao! - a.contribuicao!);
+    const [primeira, segunda, terceira] = conexoes;
+    const margem = 0.05; // Diferença de até cinco pontos percentuais na explicação.
+    if (primeira.contribuicao! - terceira.contribuicao! <= margem) {
+      resumo = "Os três artistas contribuíram quase por igual";
+    } else if (primeira.contribuicao! - segunda.contribuicao! <= margem) {
+      resumo = `Contribuições próximas de ${primeira.artista} e ${segunda.artista}`;
+    } else {
+      resumo = `Maior contribuição de ${primeira.artista}`;
+    }
+  }
+  return (
+    <>
+      <small>{resumo}</small>
+      {conexoes.length === 3 && (
+        <details className="conexoes">
+          <summary aria-label={`Ver conexões com o trio para ${sugestao.nome}`}>Ver conexões com o trio</summary>
+          <p>{porMinimo ? "A menor das três afinidades define a posição. Ela aparece na primeira linha. " : comPesos && "O percentual mostra quanto cada escolha contribuiu para a pontuação. "}
+            A contagem mostra quantas pessoas ouviram tanto {sugestao.nome} quanto o artista da linha.</p>
+          <table aria-label={`Contribuições para recomendar ${sugestao.nome}`}>
+            <thead><tr>
+              <th scope="col">Sua escolha</th>
+              {porMinimo ? <th scope="col">Afinidade</th> : comPesos && <th scope="col">Parte da pontuação</th>}
+              <th scope="col">Ouvintes em comum no treino</th>
+            </tr></thead>
+            <tbody>{conexoes.map(c => (
+              <tr key={c.artista}>
+                <th scope="row">{c.artista}</th>
+                {porMinimo ? <td>{c.afinidade!.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td> : comPesos && <td>{pct(c.contribuicao!)}</td>}
+                <td>{inteiro(c.ouvintes_em_comum)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+    </>
+  );
 }
 function Icone({
   nome,
@@ -106,11 +160,9 @@ function ExperimentoView() {
   }, [tentativa]);
   return (
     <section className="experimento">
-      <p className="kicker">Por dentro do modelo</p>
-      <h1>O que a escuta revelou.</h1>
+      <h1>Experimento</h1>
       <p className="abertura">
-        Comparamos cinco recomendações por ouvinte com os artistas que essa
-        pessoa ouviu pela primeira vez no histórico observado.
+        Resultados do experimento original por nome de artista. Na validação, três modelos tentaram antecipar quais artistas cada ouvinte descobriria. O vencedor seguiu para o teste no dia seguinte.
       </p>
       {erro ? (
         <p role="alert">
@@ -143,12 +195,12 @@ function ExperimentoView() {
               <strong>{inteiro(dados.validacao.catalogo)}</strong>
             </div>
           </div>
-          <h2>Validação de 3 de dezembro</h2>
+          <h2>Validação de {dataExtenso(dados.validacao.dia)}</h2>
           <p>
             Hit Rate@5 é a proporção de ouvintes que tiveram pelo menos um
             acerto nas cinco sugestões.
           </p>
-          <div className="quadro">
+          <div className="quadro" tabIndex={0} role="region" aria-label="Comparação dos modelos na validação">
             <table>
               <thead>
                 <tr>
@@ -183,7 +235,7 @@ function ExperimentoView() {
             </table>
           </div>
           <div className="nota">
-            <strong>Teste de 4 de dezembro</strong>
+            <strong>{dados.teste?.dia ? `Teste de ${dataExtenso(dados.teste.dia)}` : "Teste do campeão"}</strong>
             <p>
               {dados.teste
                 ? `O modelo congelado (${metodos[dados.teste.metodo] ?? dados.teste.metodo}${dados.teste.sha256 ? `, versão ${dados.teste.sha256.slice(0, 12)}` : ""}) obteve ${pct(dados.teste.metricas.hit_rate_5)} de Hit Rate@5 (${inteiro(dados.teste.metricas.acertos)} de ${inteiro(dados.teste.metricas.ouvintes)} ouvintes), indicando ${inteiro(dados.teste.metricas.artistas_recomendados)} artistas${dados.teste.metricas.cobertura_catalogo !== undefined ? ` (${pct(dados.teste.metricas.cobertura_catalogo)} do catálogo)` : ""}.`
@@ -207,10 +259,18 @@ function Descobrir() {
   const [indice, setIndice] = useState(-1);
   const [sugestoes, setSugestoes] = useState<Sugestao[]>([]);
   const [metodo, setMetodo] = useState("");
+  const [vagasTrio, setVagasTrio] = useState(0);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
   const pedido = useRef<AbortController | null>(null);
+  const tituloResultado = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (sugestoes.length && tituloResultado.current?.getClientRects().length) {
+      tituloResultado.current.focus({ preventScroll: true });
+      tituloResultado.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [sugestoes]);
   useEffect(() => {
     const c = new AbortController();
     consultar<Artista[]>("/artistas?limite=6", { signal: c.signal })
@@ -273,7 +333,7 @@ function Descobrir() {
       mudar([...escolhas, a]);
       if (escolhas.length < 2) {
         entrada.current?.focus();
-        setFoco(true);
+        setFoco(false);
       }
     }
   }
@@ -285,7 +345,7 @@ function Descobrir() {
     setErro(false);
     setFoco(false);
     try {
-      const r = await consultar<{ metodo: string; sugestoes: Sugestao[] }>(
+      const r = await consultar<{ metodo: string; vagas_trio?: number; sugestoes: Sugestao[] }>(
         "/recomendacoes",
         {
           method: "POST",
@@ -297,6 +357,7 @@ function Descobrir() {
       if (!c.signal.aborted) {
         setSugestoes(r.sugestoes);
         setMetodo(r.metodo);
+        setVagasTrio(r.vagas_trio ?? 0);
       }
     } catch {
       if (!c.signal.aborted) setErro(true);
@@ -306,38 +367,19 @@ function Descobrir() {
   }
   const listaAberta = foco && escolhas.length < 3;
   return (
-    <>
-      <section className="hero">
-        <div className="hero-texto">
-          <p className="kicker">
-            <span className="sinal" />
-            Descoberta musical
-          </p>
-          <h1>
-            Seu gosto tem
-            <br />
-            um <em>lado B.</em>
-          </h1>
-          <p>
-            Escolha três artistas de que você gosta. Descubra outros cinco para
-            a sua próxima escuta.
-          </p>
+    <div className="mesa">
+      <section className="escolhas" aria-labelledby="titulo-descobrir">
+        <div className="introducao">
+          <h1 id="titulo-descobrir">Descobrir artistas</h1>
+          <p>Escolha três artistas que você ouve. A gente indica outros cinco com base nos hábitos de escuta do público.</p>
         </div>
-        <div className="foto">
-          <img
-            src="/toca-discos.webp"
-            alt="Agulha de um toca-discos sobre um disco de vinil preto"
-          />
-        </div>
-      </section>
-      <div className="mesa">
-        <section className="painel escolhas">
+        <div className="selecao">
           <div className="titulo-painel">
-            <div>
-              <p className="kicker">Ponto de partida</p>
-              <h2>Seus artistas</h2>
-            </div>
+            <h2>Seu trio</h2>
             <span className="contador" aria-live="polite">
+              <span className="progresso" aria-hidden="true">
+                {[1, 2, 3].map(n => <i key={n} className={n <= escolhas.length ? "preenchido" : undefined} />)}
+              </span>
               {escolhas.length} de 3
             </span>
           </div>
@@ -357,7 +399,7 @@ function Descobrir() {
                 role="combobox"
                 aria-autocomplete="list"
                 aria-expanded={listaAberta}
-                aria-controls="opcoes"
+                aria-controls={listaAberta ? "opcoes" : undefined}
                 aria-activedescendant={
                   indice >= 0 ? `opcao-${indice}` : undefined
                 }
@@ -451,7 +493,7 @@ function Descobrir() {
           )}
           {escolhas.length < 3 && inspiracao.length > 0 && (
             <div className="inspiracao">
-              <p>Experimente com</p>
+              <p>Sugestões do catálogo</p>
               <div>
                 {inspiracao
                   .filter((a) => !escolhas.some((e) => e.id === a.id))
@@ -470,7 +512,7 @@ function Descobrir() {
             onClick={descobrir}
             disabled={escolhas.length !== 3 || carregando}
           >
-            {carregando ? "Buscando sugestões…" : "Descobrir artistas"}
+            {carregando ? "Buscando sugestões…" : "Gerar recomendações"}
             <Icone nome="seta" />
           </button>
           {erro && (
@@ -478,73 +520,58 @@ function Descobrir() {
               A consulta falhou. Você pode tentar de novo com o mesmo trio.
             </p>
           )}
-        </section>
-        <section
-          className="painel resultado"
-          aria-live="polite"
-          aria-busy={carregando}
-        >
-          <div className="titulo-painel">
-            <div>
-              <p className="kicker">Para ouvir depois</p>
-              <h2>Suas descobertas</h2>
+        </div>
+      </section>
+      <section
+        aria-label="Recomendações"
+        className={"resultado" + (sugestoes.length ? " com-lista" : "")}
+        aria-live="polite"
+        aria-busy={carregando}
+      >
+        {sugestoes.length ? (
+          <>
+            <div className="titulo-resultado">
+              <h2 ref={tituloResultado} tabIndex={-1}>Seu top 5</h2>
+              <Icone nome="disco" />
             </div>
-            <Icone nome="disco" />
-          </div>
-          {sugestoes.length ? (
-            <>
-              <p className="criterio">
-                {metodo === "cosseno"
-                  ? "O modelo soma a afinidade de cada sugestão com os três artistas que você escolheu. A afinidade leva em conta o tamanho de cada público."
-                  : `Cinco indicações por ${(metodos[metodo] ?? metodo).toLowerCase()}.`}
+            <details className="criterio">
+              <summary>Como a lista foi montada</summary>
+              <p>
+              {vagasTrio === 2
+                ? "As três primeiras sugestões têm a maior soma de afinidades com seu trio. Nas duas últimas vagas, priorizamos quem compartilha público com cada uma das suas escolhas, comparando a ligação mais fraca de cada candidato."
+                : metodo === "cosseno"
+                ? "O modelo soma a afinidade de cada sugestão com os três artistas que você escolheu. A afinidade leva em conta o tamanho de cada público."
+                : `Cinco indicações por ${(metodos[metodo] ?? metodo).toLowerCase()}.`}
               </p>
-              <ol className="faixas">
-                {sugestoes.map((a, i) => (
-                  <li key={a.id}>
-                    <span>{String(i + 1).padStart(2, "0")}</span>
-                    <div>
-                      <strong>{a.nome}</strong>
-                      <small>
-                        {a.origem === "popularidade"
-                          ? `Popular no catálogo · ${inteiro(a.ouvintes)} ouvintes`
-                          : a.artista_em_comum
-                            ? `Maior afinidade com ${a.artista_em_comum}`
-                            : "Sugestão por afinidade com o trio"}
-                      </small>
-                      {a.origem === "afinidade" && a.conexoes?.length === 3 && (
-                        <details className="conexoes">
-                          <summary aria-label={`Ver conexões com o trio para ${a.nome}`}>
-                            Ver conexões com o trio
-                          </summary>
-                          <p>Cada linha conta quem ouviu {a.nome} e o artista indicado durante o treino.</p>
-                          <dl>
-                            {a.conexoes.map((c) => (
-                              <div key={c.artista}>
-                                <dt>{c.artista}</dt>
-                                <dd>{inteiro(c.ouvintes_em_comum)}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </details>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : (
-            <div className="vazio">
-              <div className="capa" aria-hidden="true">
-                <i />
-                <b />
+            </details>
+            <ol className="faixas">
+              {sugestoes.map((a, i) => (
+                <li key={a.id}>
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  <div>
+                    <strong>{a.nome}</strong>
+                    <Explicacao sugestao={a} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <figure className="capa">
+            <img src="/capa-vinil.webp" alt="Disco de vinil preto com rótulo laranja-vivo, parcialmente fora de uma capa cor de cobre" width="1000" height="1000" />
+            <figcaption>
+              <span className="icone-capa"><Icone nome="disco" /></span>
+              <div>
+                <h2>Seu top 5</h2>
+                <p>{carregando ? "Buscando artistas para o seu trio…"
+                  : escolhas.length === 3 ? "Trio completo. Gere suas recomendações."
+                  : "Suas recomendações aparecem aqui."}</p>
               </div>
-              <strong>À espera do seu trio</strong>
-              <p>Suas cinco sugestões aparecem aqui.</p>
-            </div>
-          )}
-        </section>
-      </div>
-    </>
+            </figcaption>
+          </figure>
+        )}
+      </section>
+    </div>
   );
 }
 function App() {
@@ -559,11 +586,24 @@ function App() {
   }, []);
   return (
     <>
+      <svg className="filtros-vinil" width="0" height="0" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id="cobre-e-laranja" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+            {/* A capa recebe o banho de cobre. O rótulo recupera o laranja da foto original. */}
+            <feColorMatrix type="matrix" values=".393 .769 .189 0 0  .349 .686 .168 0 0  .272 .534 .131 0 0  0 0 0 1 0" />
+            <feColorMatrix type="saturate" values="2.15" />
+            <feColorMatrix type="hueRotate" values="-19" result="cobre" />
+            <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  4 0 -4 0 -.44" result="mascaraRotulo" />
+            <feComposite in="SourceGraphic" in2="mascaraRotulo" operator="in" result="rotulo" />
+            <feComposite in="rotulo" in2="cobre" operator="over" />
+          </filter>
+        </defs>
+      </svg>
       <header>
         <div className="barra">
           <a className="marca" href="#descobrir" aria-label="Lado B, início">
             <img src="/disco.svg" alt="" />
-            Lado B<span>.</span>
+            Lado B
           </a>
           <nav aria-label="Navegação principal">
             <a
@@ -581,10 +621,13 @@ function App() {
           </nav>
         </div>
       </header>
-      <main>{aba === "descobrir" ? <Descobrir /> : <ExperimentoView />}</main>
+      <main>
+        <div hidden={aba !== "descobrir"}><Descobrir /></div>
+        {aba === "experimento" && <ExperimentoView />}
+      </main>
       <footer>
-        <span>Lado B · Descoberta musical</span>
-        <span>Dados do ListenBrainz</span>
+        <span>Lado B <span className="divisor">/</span> Descoberta musical</span>
+        <div><a href="https://listenbrainz.org/">Dados do ListenBrainz</a><a href="/docs">API <span aria-hidden="true">↗</span></a></div>
       </footer>
     </>
   );

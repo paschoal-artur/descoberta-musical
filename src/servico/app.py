@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.modelos.recomendador import busca_normalizada, explicar, preparar_modelo
+from src.modelos.recomendador import busca_normalizada, explicar, preparar_modelo, vagas_publicadas
 
 RAIZ = Path(__file__).resolve().parents[2]
 logger = logging.getLogger(__name__)
@@ -43,6 +43,8 @@ class SaudeResposta(BaseModel):
     origem: str
     corte_utc: str
     dia_teste: str | None = None
+    vagas_trio: int
+    identidade_artista: str
 
 
 class ArtistaItem(BaseModel):
@@ -52,6 +54,8 @@ class ArtistaItem(BaseModel):
 
 class ConexaoArtista(BaseModel):
     artista: str
+    afinidade: float = Field(ge=0, description="Afinidade entre o artista e a sugestão.")
+    contribuicao: float = Field(ge=0, le=1, description="Participação desta escolha na soma das três afinidades.")
     ouvintes_em_comum: int = Field(ge=0, description="Ouvintes que escutaram a sugestão e este artista no treino.")
 
 
@@ -59,6 +63,7 @@ class SugestaoItem(BaseModel):
     id: str
     nome: str
     origem: str
+    criterio: str
     ouvintes: int
     artista_em_comum: str | None = None
     ouvintes_em_comum: int | None = None
@@ -68,6 +73,7 @@ class SugestaoItem(BaseModel):
 class RecomendacoesResposta(BaseModel):
     metodo: str
     versao: str
+    vagas_trio: int
     sugestoes: list[SugestaoItem]
 
 
@@ -92,10 +98,18 @@ def _carregar_estado(pasta: Path, selecao: dict, *, origem_padrao: str):
         "corte_utc": str(corte_utc),
         "dia_teste": str(dia_teste) if dia_teste is not None else None,
     }
+    por_id = {v: i for i, v in enumerate(modelo["ids"])}
+    if modelo.get("identidade_artista") == "mbid":
+        # Compatibilidade com clientes que enviam nomes. Homônimos exigem o MBID da busca.
+        por_nome = {}
+        for i, nome in enumerate(modelo["nomes"]):
+            chave = normalizar_id(nome)
+            por_nome[chave] = i if chave not in por_nome else None
+        por_id.update({n: i for n, i in por_nome.items() if i is not None and n not in por_id})
     return {
         "modelo": modelo,
         "selecao": dados_selecao,
-        "por_id": {v: i for i, v in enumerate(modelo["ids"])},
+        "por_id": por_id,
         "busca": [busca_normalizada(n) for n in modelo["nomes"]],
     }
 
@@ -156,6 +170,8 @@ def criar_app(
         selecao = estado["selecao"]
         return {
             "estado": "pronto",
+            "identidade_artista": estado["modelo"].get("identidade_artista", "nome"),
+            "vagas_trio": vagas_publicadas(estado["modelo"]),
             "metodo": estado["modelo"]["metodo"],
             "artistas": len(estado["modelo"]["ids"]),
             "versao": selecao["sha256"][:12],
@@ -192,9 +208,12 @@ def criar_app(
         if any(artista not in por_id for artista in normalizados):
             raise HTTPException(422, "Escolha artistas que aparecem na busca do catálogo.")
         sementes = [por_id[nome] for nome in normalizados]
+        if len(set(sementes)) != 3:
+            raise HTTPException(422, "Escolha três artistas diferentes.")
         return {
             "metodo": estado["modelo"]["metodo"],
             "versao": estado["selecao"]["sha256"][:12],
+            "vagas_trio": vagas_publicadas(estado["modelo"]),
             "sugestoes": explicar(estado["modelo"], sementes),
         }
 
@@ -210,7 +229,7 @@ def criar_app(
             dados = json.loads(referencia_teste.read_text())
             if dados.get("sha256") == app.state.oficial["selecao"]["sha256"]:
                 teste = dados
-        return {"validacao": validacao, "teste": teste, "dia_teste": "2026-12-04"}
+        return {"validacao": validacao, "teste": teste, "dia_teste": "2026-12-04", "vagas_trio": 0}
 
     if interface.is_dir():
         app.mount("/", StaticFiles(directory=interface, html=True), name="react")

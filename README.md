@@ -4,7 +4,7 @@
 > **Disciplina:** Engenharia de Sistemas Inteligentes (CK0444 · 2026-2) · **Professor:** Lincoln S. Rocha  
 > **Equipe (dupla autorizada):** Artur Garcia (554042) e Artur Paschoal (555158)
 
-Escolha três artistas e receba cinco sugestões. O Lado B usa os hábitos de escuta do ListenBrainz para identificar artistas com público em comum. A aba **Experimento** apresenta os resultados da validação temporal e do teste final sobre o modelo congelado.
+Escolha três artistas e receba cinco sugestões. O Lado B usa os hábitos de escuta do ListenBrainz para identificar artistas com público em comum. Na API, as três primeiras sugestões usam a soma das afinidades com o trio. As duas últimas priorizam a maior afinidade mínima com os três. Empates usam a soma e depois a ordem do catálogo. Se faltarem artistas com ligação positiva com os três, as vagas restantes seguem a classificação por soma e o preenchimento por popularidade. A aba **Experimento** apresenta a avaliação original com cinco sugestões por soma.
 
 ## Como executar localmente
 
@@ -30,7 +30,7 @@ flowchart TD
     A["Airflow · agendamento diário (09h UTC)"] --> B["Python baixa lotes do ListenBrainz e confere SHA-256"]
     B --> C["Python valida cobertura temporal e grava Parquet"]
     C --> D["Airflow executa dbt build no DuckDB"]
-    D -->|16 testes aprovados| E["Publicação atômica da versão do dia"]
+    D -->|testes dbt aprovados| E["Publicação atômica da versão do dia"]
     D -->|Falha| F["DAG falha e preserva versão anterior"]
     E --> V["03/12 · compara 3 candidatos e congela o campeão"]
     E --> T["04/12 · avalia o binário congelado (teste final)"]
@@ -62,9 +62,21 @@ Em 03/12, **12.612 dos 18.458** ouvintes escutaram pelo menos um artista do cat�
 
 ## Campeão de cada dia
 
-A DAG `treino_diario` roda às **06h de Fortaleza**, espera as partições aprovadas e recupera dias pendentes desde a rodada de 05/12. No MLflow, abra **Descoberta musical · Diário**. Cada execução principal mostra a data do teste e o método vencedor. Expanda a linha para comparar popularidade, cosseno e SVD na validação. A execução principal contém o teste do vencedor, o arquivo do modelo, os hashes dos manifestos e o relatório do dbt. Quando o campeão diário supera a linha de base por popularidade na validação, obtém acertos no teste e avança `dia_teste`, ele é promovido atomicamente para `modelos/diario/` (com SHA-256). A API FastAPI sobe imediatamente com o binário oficial congelado como fallback garantido e recarrega automaticamente o campeão diário após validar o SHA-256, expondo `origem`, `corte_utc` e `dia_teste` em `GET /saude`, enquanto a aba **Experimento** (`/experimento`) preserva os resultados oficiais de `03/12` e `04/12`.
+A DAG `treino_diario` roda às **06h de Fortaleza**, espera as partições aprovadas e recupera dias pendentes desde a rodada de 05/12. No MLflow, abra **Descoberta musical · Diário por MBID** para acompanhar o catálogo corrigido. As rodadas anteriores por nome estão em **Descoberta musical · Diário**. Cada execução principal mostra a data do teste e o método vencedor. Expanda a linha para comparar popularidade, cosseno e SVD na validação. A execução principal contém o teste do vencedor, o arquivo do modelo, os hashes dos manifestos e o relatório do dbt. Quando o campeão diário supera a linha de base por popularidade na validação, obtém acertos no teste e avança `dia_teste`, ele é promovido atomicamente para `modelos/diario/` (com SHA-256). A API FastAPI sobe imediatamente com o binário oficial congelado como fallback garantido e recarrega automaticamente o campeão diário após validar o SHA-256, expondo `origem`, `corte_utc` e `dia_teste` em `GET /saude`, enquanto a aba **Experimento** (`/experimento`) preserva os resultados oficiais de `03/12` e `04/12`.
+
+O experimento **Descoberta musical · Distribuição do Top 5** compara as três regras com o mesmo modelo e os mesmos perfis. Nos quatro dias de 04 a 07/12, mudar só a quinta vaga obteve 15,36% de Hit Rate@5 e 20,84% de listas com o mesmo favorito liderando as cinco sugestões. Mudar a quarta e a quinta obteve 15,27% e 17,82%, respectivamente, em 80.152 avaliações ouvinte-dia. O relatório por data inclui a similaridade média entre os públicos dos dez pares de sugestões de cada lista. O dia 03/12 consta como referência separada.
 
 Na rodada de 08/12, o treino usa a janela deslizante de até **7 dias** (`29/11` a `05/12`), a validação escolhe o campeão em 06/12 e o teste avalia o arquivo escolhido em 07/12. A partir de 09/12, o início do treino avança um dia por rodada para manter o teto de 7 dias e evitar crescimento linear. O treino aceita escutas ouvidas e recebidas antes do início da validação e lotes publicados até o horário da previsão (limite exclusivo de 09h UTC). Na rotina diária, validação e teste contam as escutas entre 09h UTC e a meia-noite, disponíveis antes das 09h UTC seguintes. Assim é possível simular o que já havia sido publicado no instante de cada decisão. O experimento oficial usa o dia inteiro para avaliação.
+
+## Créditos de artistas no treino diário
+
+Uma reprodução conta uma vez na tabela de escutas. No perfil do ouvinte, cada artista identificado em `artist_credit_mbids` recebe um crédito. Uma faixa de Travis Scott com Don Toliver acrescenta uma escuta a cada um. O ETL elimina IDs repetidos na mesma reprodução. A banda Travis e o rapper Travis Scott têm IDs distintos.
+
+Quando o lote traz apenas texto, o dbt aceita uma grafia já associada a um único conjunto de participantes no treino. Créditos ambíguos ficam disponíveis para auditoria na tabela de escutas. O ETL conserva nomes de bandas com vírgulas ou “&”. A interface mostra os nomes consultados no MusicBrainz em 08/12/2026, versionados em `config/nomes-musicbrainz.csv`. Para IDs fora dessa lista, usa a grafia individual do lote quando disponível.
+
+O experimento **Descoberta musical · Créditos de artistas** compara o catálogo anterior por nome e o catálogo por MBID. Os dois usam cosseno, a regra das duas últimas vagas, o mesmo corte de treino e os mesmos ouvintes elegíveis em cada dia. O alvo é um artista identificado por MBID que o ouvinte descobriu no dia avaliado. Cada vaga vale no máximo um artista. Para reproduzir a comparação, defina `MLFLOW_TRACKING_URI` e execute `.venv-modelos/bin/python -m src.modelos.comparar_creditos 2026-12-07`.
+
+Na comparação de 04 a 07/12, a base pareada somou 78.788 avaliações de ouvinte por dia. O catálogo por nome acertou 11.290 vezes (14,33%) e o catálogo por MBID, 12.503 (15,87%). No treino fixo que alimentou essa comparação, 4.760.236 escutas já continham pelo menos um MBID, 392.114 receberam créditos por correspondência de grafia e 1.073.358 ficaram sem identificação de artista.
 
 ## Histórico das coletas
 
@@ -75,7 +87,7 @@ O [histórico diário de entrada das escutas](resultados/historico-coleta.md) mo
 | Diretório / Arquivo | Conteúdo |
 |---|---|
 | `dags/`, `bin/`, `config/` | DAGs de coleta e treino diário, script de inicialização local, dependências e manifesto fixo dos lotes de validação (`config/lotes-validacao.json`). |
-| `src/dados/`, `dbt/` | Módulo de Pipeline de Dados: download retomável com SHA-256, partições Parquet, modelos SQL do dbt e 16 testes de qualidade no DuckDB. |
+| `src/dados/`, `dbt/` | Módulo de Pipeline de Dados: download retomável com SHA-256, partições Parquet, modelos SQL do dbt e testes de qualidade no DuckDB. |
 | `notebooks/` | Análise Exploratória de Dados (`analise_exploratoria.ipynb`) com justificativa quantitativa do corte temporal, normalização e catálogo. |
 | `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação dos 3 candidatos, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
 | `src/servico/`, `frontend/` | Módulo de Serviço: API FastAPI com verificação de integridade do binário e interface web em React + TypeScript + Vite. |

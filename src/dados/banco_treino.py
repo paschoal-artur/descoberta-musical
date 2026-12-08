@@ -10,7 +10,7 @@ def arquivos_da_particao(pasta, fim):
     manifesto = json.loads((pasta / "manifesto.json").read_text())
     if manifesto["fim_exclusivo"] != str(fim) or not manifesto["lotes"]:
         raise ValueError(f"Manifesto inválido para {pasta}")
-    return [str(pasta / f"{lote['lote']}.parquet") for lote in manifesto["lotes"]]
+    return [str(pasta / lote.get("arquivo", f"{lote['lote']}.parquet")) for lote in manifesto["lotes"]]
 
 
 def construir_banco(pasta, particao, arquivos_treino, **cortes):
@@ -20,7 +20,7 @@ def construir_banco(pasta, particao, arquivos_treino, **cortes):
             or not manifesto["lotes"]):
         raise ValueError(f"Manifesto incompatível com a partição {particao}")
     variaveis = dict(dia_coleta=str(dia), arquivos_treino=arquivos_treino,
-                     arquivos_dia=[str(particao / f"{l['lote']}.parquet") for l in manifesto["lotes"]],
+                     arquivos_dia=arquivos_da_particao(particao, dia + timedelta(days=1)),
                      escutas_no_manifesto=sum(l["escutas"] for l in manifesto["lotes"]), **cortes)
     raiz = Path(__file__).resolve().parents[2]
     projeto = raiz / "dbt"

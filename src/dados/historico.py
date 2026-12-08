@@ -56,7 +56,7 @@ def historico_do_treino(dados):
         return ["Histórico inicial ainda indisponível nesta instalação."]
     import duckdb
 
-    arquivos = [str(pasta / f"{l['lote']}.parquet") for l in ler(manifesto)["lotes"]]
+    arquivos = [str(pasta / l.get("arquivo", f"{l['lote']}.parquet")) for l in ler(manifesto)["lotes"]]
     with duckdb.connect(config={"threads": "2"}) as db:
         linhas = db.execute("""
             select cast(ouvido_utc as date), count(*), list(distinct lote order by lote)

@@ -15,7 +15,7 @@ INICIO = date(2026, 11, 29)
 TESTE = date(2026, 12, 4)
 PROCESSADOS = RAIZ / "dados/processados"
 FIXOS = RAIZ / "config/lotes-validacao.json"
-VERSAO = 2
+VERSAO = 3
 
 
 def meia_noite(dia):
@@ -63,8 +63,10 @@ def intervalo_envios(tar):
 
 def preparar_lote(db, ficha, pasta, fim, inicio=INICIO):
     codigo = ficha["lote"]
-    metadados = pasta / f"{codigo}.json"
-    destino = pasta / f"{codigo}.parquet"
+    arquivos = pasta / f"v{VERSAO}"
+    arquivos.mkdir(exist_ok=True)
+    metadados = arquivos / f"{codigo}.json"
+    destino = arquivos / f"{codigo}.parquet"
     if destino.is_file() and metadados.is_file():
         existente = json.loads(metadados.read_text())
         if (existente["sha256_origem"] == ficha["sha256"] and existente.get("versao") == VERSAO
@@ -83,8 +85,14 @@ def preparar_lote(db, ficha, pasta, fim, inicio=INICIO):
                 with tar.extractfile(membro) as origem, local.open("wb") as saida:
                     shutil.copyfileobj(origem, saida, 1024 * 1024)
                 entradas.append(str(local))
+        creditos = "[]::VARCHAR[]"
         if entradas:
-            fonte = "read_parquet(?)"
+            fonte = "read_parquet(?, union_by_name=true)"
+            if "artist_credit_mbids" in db.read_parquet(entradas, union_by_name=True).columns:
+                creditos = """list_sort(list_distinct(list_transform(
+                    list_filter(artist_credit_mbids, lambda x: try_cast(trim(x) as uuid) is not null
+                        and try_cast(trim(x) as uuid) <> '00000000-0000-0000-0000-000000000000'::uuid),
+                    lambda x: cast(cast(trim(x) as uuid) as varchar))))"""
             parametros_fonte = [entradas]
         else:
             fonte = """(SELECT
@@ -96,12 +104,13 @@ def preparar_lote(db, ficha, pasta, fim, inicio=INICIO):
         temporario = Path(area) / "escutas.parquet"
         dados = db.sql(f"""SELECT user_id AS ouvinte, listened_at AS ouvido_utc, created AS recebido_utc,
                           nullif(trim(artist_name), '') AS artista, artist_credit_id, recording_msid,
+                          coalesce({creditos}, []::VARCHAR[]) as artist_credit_mbids,
                           ?::INTEGER AS lote, ?::TIMESTAMP AS publicado_utc
                           FROM {fonte} WHERE listened_at >= ? AND listened_at < ? AND user_id IS NOT NULL""",
                        params=[codigo, datetime.fromisoformat(ficha["publicado_utc"]).astimezone(timezone.utc).replace(tzinfo=None), *parametros_fonte, inicio, fim])
         dados.write_parquet(str(temporario), compression="zstd")
         n = db.sql("SELECT count(*) FROM read_parquet(?)", params=[str(temporario)]).fetchall()[0][0]
-        resumo = dict(lote=codigo, sha256_origem=ficha["sha256"], versao=VERSAO, escutas=n,
+        resumo = dict(lote=codigo, sha256_origem=ficha["sha256"], versao=VERSAO, arquivo=str(destino.relative_to(pasta)), escutas=n,
                       **intervalo,
                       publicado_utc=ficha["publicado_utc"], bytes_parquet=temporario.stat().st_size)
         temporario.replace(destino)
@@ -153,21 +162,37 @@ def organizar(fim, inicio=INICIO, pasta=None):
         salvar_json(pasta / "manifesto.json", dict(inicio=str(inicio), fim_exclusivo=str(fim), lotes=lotes))
 
 
+def migrar_creditos(fim):
+    historico = pasta_janela(TESTE)
+    pastas = [historico, *sorted((PROCESSADOS / "diario").glob("????-??-??"))]
+    for pasta in pastas:
+        arquivo = pasta / "manifesto.json"
+        if not arquivo.exists():
+            continue
+        manifesto = json.loads(arquivo.read_text())
+        limite = date.fromisoformat(manifesto["fim_exclusivo"])
+        if limite <= fim and any(l.get("versao", 0) < VERSAO for l in manifesto["lotes"]):
+            organizar(limite, date.fromisoformat(manifesto["inicio"]), pasta)
+
+
 def organizar_dia(fim):
     dia = fim - timedelta(days=1)
+    migrar_creditos(fim)
     organizar(TESTE)  # Histórico imutável do experimento de validação.
     organizar(fim, dia, PROCESSADOS / "diario" / dia.isoformat())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("etapa", choices=["baixar", "organizar", "organizar-dia"])
+    parser.add_argument("etapa", choices=["baixar", "organizar", "organizar-dia", "migrar-creditos"])
     parser.add_argument("--fim-exclusivo", type=date.fromisoformat, default=TESTE)
     args = parser.parse_args()
     if not INICIO < args.fim_exclusivo <= datetime.now(timezone.utc).date():
         parser.error("O fim deve respeitar o início da série e o encerramento do dia em UTC")
     if args.etapa == "baixar":
         baixar_e_conferir(args.fim_exclusivo)
+    elif args.etapa == "migrar-creditos":
+        migrar_creditos(args.fim_exclusivo)
     elif args.etapa == "organizar-dia":
         if args.fim_exclusivo < TESTE:
             parser.error("A primeira coleta diária fecha a validação de 03/12")

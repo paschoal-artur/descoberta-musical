@@ -40,7 +40,7 @@ def subir_app(app):
 class TesteServico(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.url, cls.server, thread, soquete = subir_app(criar_app())
+        cls.url, cls.server, thread, soquete = subir_app(criar_app(pasta_diario=Path(cls.enterClassContext(tempfile.TemporaryDirectory()))))
         cls.addClassCleanup(soquete.close)
         cls.addClassCleanup(thread.join, 5)
         cls.addClassCleanup(setattr, cls.server, "should_exit", True)
@@ -64,6 +64,31 @@ class TesteServico(unittest.TestCase):
                 self.assertEqual([c["artista"].lower() for c in sugestao["conexoes"]], trio)
                 principal = next(c for c in sugestao["conexoes"] if c["artista"] == sugestao["artista_em_comum"])
                 self.assertEqual(principal["ouvintes_em_comum"], sugestao["ouvintes_em_comum"])
+
+    def test_api_informa_criterio_das_duas_ultimas_vagas(self):
+        trio = ["linkin park", "avenged sevenfold", "katy perry"]
+        res = self.consulta("/recomendacoes", trio)
+        self.assertEqual(res["vagas_trio"], self.consulta("/saude")["vagas_trio"])
+        self.assertEqual(res["vagas_trio"], 2)
+        self.assertEqual([s["criterio"] for s in res["sugestoes"]],
+                         ["soma"] * 3 + ["afinidade_minima"] * 2)
+        if res["versao"] == "3db7148c98d4":
+            self.assertEqual([s["nome"] for s in res["sugestoes"][3:]], ["Paramore", "Green Day"])
+        pisos = [min(c["afinidade"] for c in s["conexoes"]) for s in res["sugestoes"][3:]]
+        self.assertGreaterEqual(pisos[0], pisos[1])
+        self.assertGreater(pisos[1], 0)
+
+    def test_lil_uzi_vert_expoe_quase_empate_no_modelo_publicado(self):
+        selecao = self.consulta("/saude")
+        if selecao["versao"] != "3db7148c98d4":
+            self.skipTest("Exemplo observado na versão oficial de dezembro de 2026")
+        dados = self.consulta("/recomendacoes", ["travis scott", "don toliver", "lil tecca"])
+        uzi = next(s for s in dados["sugestoes"] if s["id"] == "lil uzi vert")
+        conexoes = uzi["conexoes"]
+        self.assertEqual([c["ouvintes_em_comum"] for c in conexoes], [189, 164, 90])
+        self.assertEqual(max(conexoes, key=lambda c: c["contribuicao"])["artista"], "Lil Tecca")
+        self.assertAlmostEqual(sum(c["contribuicao"] for c in conexoes), 1)
+        self.assertTrue(all(0.33 < c["contribuicao"] < 0.34 for c in conexoes))
 
     def test_recusa_duplicatas_desconhecidos_e_quantidade_errada(self):
         for trio in (["radiohead"] * 3, ["radiohead", "linkin park", "artista-inexistente-teste"], ["radiohead"]):

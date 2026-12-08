@@ -5,9 +5,7 @@ models:
     columns:
       - name: ouvinte
         data_tests: [not_null]
-      - name: artista
-        data_tests: [not_null]
-      - name: artista_exibicao
+      - name: artist_credit_mbids
         data_tests: [not_null]
       - name: ouvido_utc
         data_tests: [not_null]
@@ -34,4 +32,20 @@ models:
       - name: primeira_escuta
         data_tests: [not_null]
       - name: ultima_escuta
+        data_tests: [not_null]
+
+  - name: nomes_mbid
+    description: Grafia predominante entre créditos individuais do treino para cada identificador MusicBrainz.
+    columns:
+      - name: mbid
+        data_tests: [unique, not_null]
+  - name: creditos_por_nome
+    description: Créditos exatos e inequívocos conhecidos antes do corte, usados quando faltam IDs.
+    columns:
+      - name: artista
+        data_tests: [unique, not_null]
+  - name: perfil_ouvinte_mbid
+    description: Cada escuta deduplicada conta uma vez para cada MBID distinto creditado.
+    columns:
+      - name: artista
         data_tests: [not_null]

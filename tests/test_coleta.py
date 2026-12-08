@@ -53,6 +53,21 @@ class TesteColeta(unittest.TestCase):
             self.assertEqual(totais, [1, 0, 1])
 
 
+    def test_ingestao_preserva_dois_mbids_distintos_em_uma_escuta(self):
+        a, b = "00000001-0000-4000-8000-000000000001", "00000002-0000-4000-8000-000000000002"
+        with tempfile.TemporaryDirectory() as tmp, coleta.conectar() as db:
+            pasta = Path(tmp)
+            arq = pasta / "origem.parquet"
+            db.sql("""select timestamp '2026-12-01' listened_at, timestamp '2026-12-02' created,
+                     42 as user_id, 'A feat. B' artist_name, 1 artist_credit_id, 'r' recording_msid,
+                     ?::varchar[] artist_credit_mbids""", params=[[b,a,b,"inválido",None]]).write_parquet(str(arq))
+            ficha = gravar_lote(pasta, 1, arq)
+            with patch.object(coleta, "BRUTOS", pasta):
+                meta = coleta.preparar_lote(db, ficha, pasta, coleta.TESTE)
+            self.assertEqual(meta["escutas"], 1)
+            self.assertEqual(db.execute("select artist_credit_mbids from read_parquet(?)",
+                                        [str(pasta/meta["arquivo"])]).fetchone()[0], [a,b])
+
     def test_particoes_diarias_separam_a_meia_noite_mesmo_apos_o_teste(self):
         with tempfile.TemporaryDirectory() as tmp, coleta.conectar() as db:
             pasta = Path(tmp)
@@ -70,7 +85,7 @@ class TesteColeta(unittest.TestCase):
                     resumo = coleta.preparar_lote(db, ficha, destino, date(2026, 12, d + 1), inicio)
                     self.assertEqual(resumo["escutas"], 1)
                     dias = db.sql("select ouvido_utc::date from read_parquet(?)",
-                                  params=[str(destino / "1.parquet")]).fetchall()
+                                  params=[str(destino / resumo["arquivo"])]).fetchall()
                     self.assertEqual(dias, [(inicio,)])
 
     def test_conferir_cobertura_detecta_lacuna_entre_lotes(self):

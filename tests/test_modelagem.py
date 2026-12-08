@@ -25,6 +25,26 @@ class TesteModelagem(unittest.TestCase):
         self.assertEqual(lista.tolist(), [7, 4, 5, 6, 8])
         self.assertEqual(fallback.tolist(), [False, True, True, True, True])
 
+    def test_duas_vagas_respeitam_top_tres_exclusoes_desempate_e_fallback(self):
+        pesos = np.zeros((12, 12))
+        pesos[:3, 3:6] = [[1], [1], [1]]
+        pesos[:3, 6] = [1, 1, 0]
+        pesos[:3, 7] = [0.9, 0.9, 0.1]
+        pesos[:3, 8] = [0.4, 0.4, 0.4]
+        pesos[:3, 9] = pesos[:3, 10] = [0.7, 0.4, 0.4]
+        pesos[:3, 11] = 1
+        modelo = dict(metodo="cosseno", ids=list(range(12)), similaridade=pesos)
+        def lista(vagas):
+            return ranking(modelo, [0, 1, 2], conhecidos=[11], vagas_trio=vagas)[0].tolist()
+        self.assertEqual(lista(0), [3, 4, 5, 6, 7])
+        self.assertEqual(lista(1), [3, 4, 5, 6, 9])
+        self.assertEqual(lista(2), [3, 4, 5, 9, 10])
+        # Só um dos artistas restantes se conecta aos três. Completa pela soma.
+        pesos[2, 7:10] = 0
+        self.assertEqual(lista(2), [3, 4, 5, 10, 6])
+        pesos[2, 10] = 0
+        self.assertEqual(lista(2), lista(0))
+
     def test_compactar_e_preparar_modelo_cosseno(self):
         comum = np.array([[100, 10, 0], [10, 20, 5], [0, 5, 25]], dtype=np.int32)
         modelo = preparar_modelo(dict(
@@ -57,11 +77,11 @@ class TesteModelagem(unittest.TestCase):
         self.assertEqual(sugestoes[0]["id"], "art-3")
         self.assertEqual(sugestoes[0]["artista_em_comum"], "Art 1")
         self.assertEqual(sugestoes[0]["ouvintes_em_comum"], 4)
-        self.assertEqual(sugestoes[0]["conexoes"], [
-            {"artista": "Art 0", "ouvintes_em_comum": 5},
-            {"artista": "Art 1", "ouvintes_em_comum": 4},
-            {"artista": "Art 2", "ouvintes_em_comum": 0},
-        ])
+        conexoes = sugestoes[0]["conexoes"]
+        self.assertEqual([(c["artista"], c["ouvintes_em_comum"]) for c in conexoes],
+                         [("Art 0", 5), ("Art 1", 4), ("Art 2", 0)])
+        pesos = modelo["similaridade"][:3, 3]
+        np.testing.assert_allclose([c["contribuicao"] for c in conexoes], pesos / pesos.sum())
         for sugestao in sugestoes[1:]:
             self.assertEqual(sugestao["origem"], "popularidade")
             self.assertEqual(sugestao["conexoes"], [])

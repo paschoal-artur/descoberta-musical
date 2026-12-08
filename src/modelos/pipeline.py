@@ -1,5 +1,6 @@
 """Experimento temporal, seleção congelada e teste posterior sobre um banco aprovado pelo dbt."""
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -29,6 +30,7 @@ TESTE = date(2026, 12, 4)
 METODOS = ("popularidade", "cosseno", "svd")
 CATALOGO = 2000
 DIMENSOES = 32
+NOMES_MBID = RAIZ / "config/nomes-musicbrainz.csv"
 
 
 def sha256(arquivo):
@@ -46,24 +48,31 @@ def banco_aprovado(dia):
     return pasta / ref["banco"]
 
 
-def ler_treino(db, corte=None):
-    db.execute("""create temp table catalogo as
+def ler_treino(db, corte=None, *, usar_mbids=False):
+    perfis = "perfil_ouvinte_mbid" if usar_mbids else "perfil_ouvinte_artista"
+    db.execute(f"""create or replace temp table catalogo as
         select (row_number() over(order by publico desc, artista) - 1)::integer as indice, *
-        from (select artista, count(*) as publico from perfil_ouvinte_artista
+        from (select artista, count(*) as publico from {perfis}
               group by artista having count(*) >= 5 order by publico desc, artista limit ?)""", [CATALOGO])
     catalogo = db.execute("select artista, publico from catalogo order by indice").fetchall()
     if len(catalogo) < 8:
         raise ValueError("O catálogo precisa comportar três escolhas e cinco recomendações.")
     ids = [nome for nome, _ in catalogo]
     # Recupera a grafia predominante diretamente da tabela validada pelo dbt.
-    nomes = dict(db.execute("""with grafias as (
-          select c.artista as chave, e.artista_exibicao as grafia, count(*) as n
-          from escutas_treino e join catalogo c on e.artista = c.artista
-          group by c.artista, e.artista_exibicao)
-          select chave, grafia from grafias qualify row_number() over
-          (partition by chave order by n desc, grafia)=1""").fetchall())
-    dados = db.execute("""select p.ouvinte, c.indice, p.total_escutas from perfil_ouvinte_artista p
-                          join catalogo c using (artista) order by ouvinte, indice""").fetchnumpy()
+    if usar_mbids:
+        nomes = dict(db.execute("select mbid, nome from nomes_mbid join catalogo on artista = mbid").fetchall())
+        # Metadado de exibição congelado no repositório. A presença e os pesos vêm das escutas.
+        with NOMES_MBID.open(encoding="utf-8", newline="") as f:
+            nomes.update((r["mbid"], r["nome"]) for r in csv.DictReader(f))
+    else:
+        nomes = dict(db.execute("""with grafias as (
+              select c.artista as chave, e.artista_exibicao as grafia, count(*) as n
+              from escutas_treino e join catalogo c on e.artista = c.artista
+              group by c.artista, e.artista_exibicao)
+              select chave, grafia from grafias qualify row_number() over
+              (partition by chave order by n desc, grafia)=1""").fetchall())
+    dados = db.execute(f"""select p.ouvinte, c.indice, p.total_escutas from {perfis} p
+                           join catalogo c using (artista) order by ouvinte, indice""").fetchnumpy()
     usuarios, linhas = np.unique(dados["ouvinte"], return_inverse=True)
     contagens = csr_matrix((dados["total_escutas"], (linhas, dados["indice"])),
                            shape=(len(usuarios), len(ids)))
@@ -72,6 +81,9 @@ def ler_treino(db, corte=None):
     comum = (presenca.T @ presenca).toarray()
     base = dict(ids=ids, nomes=[nomes.get(n, n) for n in ids], publico=np.diag(comum).copy(),
                 comum=comum, corte_utc=str(corte or VALIDACAO))
+    if usar_mbids:
+        base["identidade_artista"] = "mbid"
+        base["nomes_sha256"] = sha256(NOMES_MBID)
     return base, usuarios, contagens, presenca
 
 
@@ -88,7 +100,7 @@ def ajustar(base, presenca, metodo):
     return model
 
 
-def montar_avaliacao(db, dia, base, usuarios, contagens, *, hora_previsao=None):
+def montar_avaliacao(db, dia, base, usuarios, contagens, *, hora_previsao=None, por_ouvinte=False):
     pasta = DADOS / "diario" / str(dia)
     arquivos = arquivos_da_particao(pasta, dia + timedelta(days=1))
     fim = dia + timedelta(days=1)
@@ -100,16 +112,24 @@ def montar_avaliacao(db, dia, base, usuarios, contagens, *, hora_previsao=None):
         filtro = "and e.publicado_utc < ? and e.recebido_utc < ?"
         prazo = datetime.combine(fim, hora_previsao)
         prazos = [prazo, prazo]
+    artista = "lower(nfc_normalize(trim(e.artista)))"
+    participantes = ""
+    if base.get("identidade_artista") == "mbid":
+        participantes = f"""left join creditos_por_nome mapa on (case when len(e.artist_credit_mbids) = 0 then {artista} end) = mapa.artista
+                            left join lateral unnest(coalesce(nullif(e.artist_credit_mbids, []), mapa.ids))
+                              participante(mbid) on true"""
+        artista = "participante.mbid"
     eventos = db.execute(f"""select distinct e.ouvinte, coalesce(c.indice,-1) as artista
-                       from read_parquet(?) e left join catalogo c on lower(nfc_normalize(trim(e.artista)))=c.artista
+                       from read_parquet(?) e {participantes} left join catalogo c on {artista}=c.artista
                        where e.ouvido_utc>=? and e.ouvido_utc<? {filtro}""", [arquivos, inicio, fim, *prazos]).fetchnumpy()
     futuro = {}
     for ouvinte, artista in zip(eventos["ouvinte"], eventos["artista"]):
         vistos = futuro.setdefault(int(ouvinte), set())
         if artista >= 0:
             vistos.add(int(artista))
+    # A identidade estável desempata favoritos sem depender de edições do nome de exibição.
     ordem_nome = np.argsort(np.argsort(base["ids"]))
-    perfis = []
+    perfis = {}
     for i, ouvinte in enumerate(usuarios):
         if int(ouvinte) not in futuro:
             continue
@@ -120,17 +140,17 @@ def montar_avaliacao(db, dia, base, usuarios, contagens, *, hora_previsao=None):
         n = contagens.data[inicio:fim]
         top = conhecidos[np.lexsort((ordem_nome[conhecidos], -n))[:3]]
         novidades = futuro[int(ouvinte)].difference(conhecidos)
-        perfis.append((top, conhecidos, novidades))
+        perfis[int(ouvinte)] = (top, conhecidos, novidades)
     if not perfis:
         raise ValueError("Não há perfis avaliáveis na partição.")
-    return perfis
+    return perfis if por_ouvinte else list(perfis.values())
 
 
-def avaliar(modelo, perfis):
+def avaliar(modelo, perfis, *, vagas_trio=0):
     acertos = preenchidos = 0
     unicos = set()
     for top, conhecidos, novos in perfis:
-        recomendados, extras = ranking(modelo, top, conhecidos)
+        recomendados, extras = ranking(modelo, top, conhecidos, vagas_trio=vagas_trio)
         acertos += not novos.isdisjoint(recomendados)
         preenchidos += int(extras.sum())
         unicos.update(recomendados)
