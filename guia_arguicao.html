@@ -386,7 +386,7 @@
     /* Grids & Cards */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 12px;
       margin: 22px 0 28px;
     }
@@ -958,19 +958,29 @@
           <div class="kpi-sub">46,49% das escutas · mín. 99 ouvintes</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Hit Rate@5 (Validação)</div>
-          <div class="kpi-value">14,53%</div>
-          <div class="kpi-sub">03/12 · 2.682 / 18.458 elegíveis</div>
+          <div class="kpi-label">HR@5 Oficial (Teste)</div>
+          <div class="kpi-value">15,05%</div>
+          <div class="kpi-sub">04/12 · 2.986 / 19.837 elegíveis · val. 14,53%</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Hit Rate@5 (Teste Final)</div>
-          <div class="kpi-value">15,05%</div>
-          <div class="kpi-sub">04/12 · 2.986 / 19.837 · 80,40% cob.</div>
+          <div class="kpi-label">HR@5 Condicionado (Teste)</div>
+          <div class="kpi-value">21,18%</div>
+          <div class="kpi-sub">04/12 · 2.986 / 14.097 com ≥1 novo · val. 21,27%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">MRR@5 · NDCG@5 (Teste)</div>
+          <div class="kpi-value">0,1205</div>
+          <div class="kpi-sub">NDCG@5: 0,0768 · cond. · 1º lugar = 33,76% dos acertos</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Ganho vs. Acaso e Pop.</div>
+          <div class="kpi-value">16,1×</div>
+          <div class="kpi-sub">vs. acaso 1,31% · 2,09× Popularidade 10,14%</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Artefato Congelado</div>
           <div class="kpi-value">3,1 MB</div>
-          <div class="kpi-sub">SHA-256 <code>3db7148c98d4</code></div>
+          <div class="kpi-sub">SHA-256 <code>3db7148c98d4</code> · 80,40% cobertura</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Portões de Qualidade</div>
@@ -1030,7 +1040,8 @@
               <th>Método</th>
               <th class="num">Ouvintes Elegíveis</th>
               <th class="num">Acertos</th>
-              <th class="num">Hit Rate@5</th>
+              <th class="num">Hit Rate@5 (Oficial)</th>
+              <th class="num">HR@5 Cond. (≥1 novo)</th>
               <th class="num">Artistas Indicados</th>
               <th class="num">Cobertura (K=2000)</th>
               <th class="num">Fallback Pop.</th>
@@ -1043,6 +1054,7 @@
               <td class="num">18.458</td>
               <td class="num">1.289</td>
               <td class="num">6,98%</td>
+              <td class="num">10,22%</td>
               <td class="num">23</td>
               <td class="num">1,15%</td>
               <td class="num">0</td>
@@ -1053,6 +1065,7 @@
               <td class="num">18.458</td>
               <td class="num"><strong>2.682</strong></td>
               <td class="num"><strong>14,53%</strong></td>
+              <td class="num"><strong>21,27%</strong></td>
               <td class="num">1.597</td>
               <td class="num">79,85%</td>
               <td class="num">0</td>
@@ -1063,6 +1076,7 @@
               <td class="num">18.458</td>
               <td class="num">1.804</td>
               <td class="num">9,77%</td>
+              <td class="num">14,30%</td>
               <td class="num">1.985</td>
               <td class="num">99,25%</td>
               <td class="num">0</td>
@@ -1073,6 +1087,7 @@
               <td class="num">19.837</td>
               <td class="num"><strong>2.986</strong></td>
               <td class="num"><strong>15,05%</strong></td>
+              <td class="num"><strong>21,18%</strong></td>
               <td class="num">1.608</td>
               <td class="num">80,40%</td>
               <td class="num">0</td>
@@ -1080,16 +1095,214 @@
           </tbody>
         </table>
       </div>
+      <p style="font-size:13.5px; color:var(--text-muted); margin-top:-8px">
+        <strong>Proveniência das métricas:</strong> <code>Ouvintes Elegíveis</code>, <code>Acertos</code>, <code>Hit Rate@5 (Oficial)</code>, <code>Artistas Indicados</code>, <code>Cobertura</code> e <code>Fallback Pop.</code> são os números oficiais registrados por <code>src/modelos/pipeline.py</code> em <code>resultados/validacao.json</code>, <code>resultados/teste.json</code> e no MLflow. A coluna <code>HR@5 Cond. (≥1 novo)</code> e a Seção 4 abaixo provêm de auditoria offline somente leitura sobre o mesmo binário congelado (<code>modelos/campeao-3db7148c98d4.joblib</code>), o banco DuckDB aprovado (<code>atual.json</code>) e as partições Parquet de <code>03/12</code> e <code>04/12</code>.
+      </p>
+
+      <h2>4. Métricas Reais de Ranking e Análise Crítica do Denominador</h2>
+
+      <h3>4.1 Decomposição do Denominador (<code>novidades = ∅</code> vs. ≥ 1 artista novo no Top-2000)</h3>
+      <p>
+        Importante precisar a unidade avaliada: em <code>src/modelos/pipeline.py</code> (<code>montar_avaliacao()</code>), a avaliação mede descoberta de <strong>artistas inéditos</strong> (não de faixas/músicas individuais) dentro do catálogo fechado <code>Top-2000</code>, comparando as escutas do dia avaliado contra o histórico do ouvinte no treino (<code>29/11–02/12</code>). Embora todos os ouvintes elegíveis tenham voltado a ouvir música no dia seguinte, cerca de 30% terminam com <code>novidades = ∅</code> — e a decomposição empírica revela que a maioria deles <em>ouviu artistas novos</em>, porém na cauda longa fora do Top-2000:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Partição (Dia UTC)</th>
+              <th class="num">Elegíveis (Total)</th>
+              <th class="num">Com ≥ 1 novo no Top-2000 (Teto)</th>
+              <th class="num">Sem novo no Top-2000 (<code>novidades = ∅</code>)</th>
+              <th class="num">Só repetiu treino (0 novos em qualquer catálogo)</th>
+              <th class="num">Novos só fora do Top-2000 (cauda longa)</th>
+              <th class="num">Sem nenhum artista do Top-2000 no dia</th>
+              <th class="num">Média / Mediana / p90 novos no cat. (cond.)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Validação (<code>2026-12-03</code>)</td>
+              <td class="num">18.458</td>
+              <td class="num"><strong>12.612</strong> (68,33%)</td>
+              <td class="num">5.846 (31,67%)</td>
+              <td class="num">1.747 (9,46% total · 29,88% dos ∅)</td>
+              <td class="num">4.099 (22,21% total · 70,12% dos ∅)</td>
+              <td class="num">2.446 (13,25%)</td>
+              <td class="num">5,05 / 3 / 12 <span style="color:var(--text-soft)">(3,45 geral)</span></td>
+            </tr>
+            <tr class="highlight-row">
+              <td><strong>Teste Final (<code>2026-12-04</code>)</strong></td>
+              <td class="num"><strong>19.837</strong></td>
+              <td class="num"><strong>14.097</strong> (71,06%)</td>
+              <td class="num">5.740 (28,94%)</td>
+              <td class="num">1.492 (7,52% total · 25,99% dos ∅)</td>
+              <td class="num">4.248 (21,41% total · 74,01% dos ∅)</td>
+              <td class="num">2.673 (13,47%)</td>
+              <td class="num">5,23 / 3 / 12 <span style="color:var(--text-soft)">(3,72 geral)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4.2 Faz sentido incluir ouvintes sem novidade no denominador do Hit Rate@5?</h3>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3 style="margin:0">Por que o denominador oficial (18.458 / 19.837) faz sentido</h3>
+            <span class="tag tag-info">Protocolo Offline</span>
+          </div>
+          <ul>
+            <li><strong>Sem viés de seleção <em>post-hoc</em>:</strong> Ao decidir o que recomendar no início do dia, o sistema não sabe quem vai descobrir um artista novo nas próximas 24h; manter todos os ouvintes elegíveis que retornaram evita filtrar o conjunto de teste por um rótulo futuro.</li>
+            <li><strong>Responsabilização pelo corte <code>K=2000</code>:</strong> Mais de 70% do grupo <code>novidades = ∅</code> (<code>4.099 / 5.846</code> na validação; <code>4.248 / 5.740</code> no teste) de fato escutou artistas inéditos nesse dia, mas fora do Top-2000. Excluir esses ouvintes apagaria o custo de oportunidade do catálogo fechado.</li>
+            <li><strong>Invariância na seleção do campeão:</strong> Como o denominador é idêntico para todos os métodos, o ranqueamento e o ganho relativo permanecem exatos (<code>2,08×</code> sobre Popularidade na validação em ambos os denominadores).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 style="margin:0">Por que reportar o condicionado (12.612 / 14.097) + ranking é indispensável</h3>
+            <span class="tag tag-ok">Leitura Real do Ranqueador</span>
+          </div>
+          <ul>
+            <li><strong>Normaliza o teto do Oráculo para 100%:</strong> Os <code>5.846</code> / <code>5.740</code> ouvintes sem novidade no catálogo têm probabilidade zero de acerto para qualquer recomendador (até um oráculo perfeito). No subconjunto atingível, o Cosseno acerta <strong>21,27%</strong> (val.) e <strong>21,18%</strong> (teste).</li>
+            <li><strong>Viabiliza <code>Recall@5</code> e <code>NDCG@5</code>:</strong> Ambas as métricas dividem pelo número de itens relevantes reais; quando <code>|novos| = 0</code>, não há relevância definida.</li>
+            <li><strong>Desmascara falsa tendência temporal:</strong> No HR@5 oficial, o modelo parece "subir" <code>+0,52 p.p.</code> da validação para o teste (<code>14,53% → 15,05%</code>). No denominador condicionado, vê-se que o modelo manteve desempenho praticamente idêntico (<code>21,27% → 21,18%</code>, <code>-0,08 p.p.</code>; <code>MRR@5 0,1225 → 0,1205</code>) — a alta bruta veio exclusivamente da maior proporção de ouvintes com novidade no teste (<code>68,33% → 71,06%</code>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>4.3 Métricas Reais de Ranking (Auditoria Offline — Denominador Condicionado ≥ 1 novo no Top-2000)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Etapa · Método</th>
+              <th class="num">Avaliados</th>
+              <th class="num">HR@1</th>
+              <th class="num">HR@3</th>
+              <th class="num">HR@5 (Cond.)</th>
+              <th class="num">Precision@5</th>
+              <th class="num">Recall@5</th>
+              <th class="num">MRR@5</th>
+              <th class="num">NDCG@5</th>
+              <th class="num">≥2 Acertos</th>
+              <th class="num">Lift vs. Acaso</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Val. (03/12) · Popularidade</td>
+              <td class="num">12.612</td>
+              <td class="num">2,89%</td>
+              <td class="num">6,86%</td>
+              <td class="num">10,22%</td>
+              <td class="num">2,26%</td>
+              <td class="num">2,34%</td>
+              <td class="num">0,0535</td>
+              <td class="num">0,0290</td>
+              <td class="num">120 (9,31%)</td>
+              <td class="num">8,0×</td>
+            </tr>
+            <tr class="highlight-row">
+              <td>Val. (03/12) · <strong>Cosseno (Campeão)</strong></td>
+              <td class="num">12.612</td>
+              <td class="num"><strong>7,35%</strong></td>
+              <td class="num"><strong>15,97%</strong></td>
+              <td class="num"><strong>21,27%</strong></td>
+              <td class="num"><strong>5,55%</strong></td>
+              <td class="num"><strong>7,05%</strong></td>
+              <td class="num"><strong>0,1225</strong></td>
+              <td class="num"><strong>0,0773</strong></td>
+              <td class="num">618 (23,04%)</td>
+              <td class="num"><strong>16,7×</strong></td>
+            </tr>
+            <tr>
+              <td>Val. (03/12) · SVD (32 dims)</td>
+              <td class="num">12.612</td>
+              <td class="num">4,57%</td>
+              <td class="num">10,09%</td>
+              <td class="num">14,30%</td>
+              <td class="num">3,57%</td>
+              <td class="num">4,63%</td>
+              <td class="num">0,0786</td>
+              <td class="num">0,0490</td>
+              <td class="num">353 (19,57%)</td>
+              <td class="num">11,3×</td>
+            </tr>
+            <tr class="highlight-row">
+              <td><strong>Teste (04/12) · Cosseno (Congelado)</strong></td>
+              <td class="num"><strong>14.097</strong></td>
+              <td class="num"><strong>7,15%</strong></td>
+              <td class="num"><strong>15,66%</strong></td>
+              <td class="num"><strong>21,18%</strong></td>
+              <td class="num"><strong>5,54%</strong></td>
+              <td class="num"><strong>7,02%</strong></td>
+              <td class="num"><strong>0,1205</strong></td>
+              <td class="num"><strong>0,0768</strong></td>
+              <td class="num"><strong>663 (22,20%)</strong></td>
+              <td class="num"><strong>16,1×</strong></td>
+            </tr>
+            <tr>
+              <td>Teste (04/12) · Popularidade <span style="color:var(--text-soft)">(ref. offline)</span></td>
+              <td class="num">14.097</td>
+              <td class="num">3,04%</td>
+              <td class="num">6,95%</td>
+              <td class="num">10,14%</td>
+              <td class="num">2,23%</td>
+              <td class="num">2,05%</td>
+              <td class="num">0,0543</td>
+              <td class="num">0,0279</td>
+              <td class="num">133 (9,31%)</td>
+              <td class="num">7,7×</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:13.5px; color:var(--text-muted); margin-top:-8px">
+        <strong>Mesmos indicadores sobre o denominador oficial global (<code>19.837</code> elegíveis no teste):</strong> <code>HR@1 = 5,08%</code> · <code>HR@3 = 11,13%</code> · <code>HR@5 = 15,05%</code> · <code>Precision@5 = 3,94%</code> · <code>Recall@5 = 4,99%</code> · <code>MRR@5 = 0,0856</code> · <code>NDCG@5 = 0,0546</code> (vs. acaso hipergeométrico de <code>0,93%</code> em HR@5 → <strong>16,1×</strong>). Na validação (<code>18.458</code>): <code>HR@1 = 5,02%</code>, <code>HR@3 = 10,91%</code>, <code>Precision@5 = 3,79%</code>, <code>Recall@5 = 4,82%</code>, <code>MRR@5 = 0,0837</code>, <code>NDCG@5 = 0,0528</code> (acaso <code>0,87%</code> → <strong>16,7×</strong>). Note também que o baseline aleatório analítico em <code>com_novidade</code> tem <code>HR@5 = 1,27%</code> na validação e <code>1,31%</code> no teste (<code>P@5 = 0,27%</code> → ganho de <code>20,8×</code> em Precision@5).
+      </p>
+
+      <h3>4.4 Qualidade de Ordenação — Posição do 1º Acerto no Teste (04/12, Cosseno Congelado)</h3>
+      <p>
+        Entre os <strong>2.986 ouvintes acertados</strong> no teste final (somando <strong>3.905 acertos totais</strong> nas 5 posições, com <strong>663 ouvintes</strong> ou <strong>22,20%</strong> acertando 2 ou mais artistas inéditos), a distribuição da posição do primeiro acerto é estritamente decrescente — confirmando sinal genuíno de ordenação no topo da lista:
+      </p>
+      <div class="funnel-list">
+        <div class="funnel-step">
+          <strong>1º lugar (Posição 1)</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 100%; background: var(--ok)"></div></div>
+          <span class="funnel-val">1.008 (33,76% dos acertos)</span>
+        </div>
+        <div class="funnel-step">
+          <strong>2º lugar (Posição 2)</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 67.8%; background: var(--accent)"></div></div>
+          <span class="funnel-val">683 (22,87% · acum. 56,63%)</span>
+        </div>
+        <div class="funnel-step">
+          <strong>3º lugar (Posição 3)</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 51.3%"></div></div>
+          <span class="funnel-val">517 (17,31% · acum. 73,95%)</span>
+        </div>
+        <div class="funnel-step">
+          <strong>4º lugar (Posição 4)</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 42.9%"></div></div>
+          <span class="funnel-val">432 (14,47%)</span>
+        </div>
+        <div class="funnel-step">
+          <strong>5º lugar (Posição 5)</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 34.3%"></div></div>
+          <span class="funnel-val">346 (11,59%)</span>
+        </div>
+      </div>
 
       <div class="callout callout-crit">
-        <div class="callout-title">Ponto Crítico de Banca · Como defender "15,05%" sem parecer baixo</div>
+        <div class="callout-title">Ponto Crítico de Banca · Como defender os resultados com rigor metodológico</div>
         <p>
-          Um examinador pode perguntar por que o modelo acerta "apenas 15%" dos usuários. A defesa tem três pilares quantitativos do próprio repositório:
+          Se a banca questionar tanto o "15,05%" quanto a presença de ouvintes sem novidade no denominador, a resposta combina quatro evidências quantitativas do próprio repositório:
         </p>
         <ul>
-          <li><strong>Teto Teórico Real (&lt; 100%):</strong> Conforme apurado na célula 13 de <code>analise_exploratoria.ipynb</code>, apenas <strong>68,33%</strong> dos ouvintes elegíveis na validação (<code>12.612 / 18.458</code>) e <strong>71,06%</strong> no teste (<code>14.097 / 19.837</code>) sequer escutaram <em>pelo menos 1 artista inédito</em> dentro do Top-2000 no dia avaliado. O restante apenas repetiu artistas já ouvidos no treino ou ouviu artistas fora do catálogo. Logo, os 15,05% equivalem a ~<strong>21,2% do teto máximo fisicamente atingível</strong> com apenas 3 sementes de entrada e 1 dia de janela futura.</li>
-          <li><strong>Ganho Relativo +108% sobre Baseline:</strong> Na validação, o Cosseno dobrou o baseline de Popularidade (<code>6,98% → 14,53%</code>, +1.393 ouvintes acertados) e superou o SVD-32 em +4,76 pontos percentuais.</li>
-          <li><strong>Sem Colapso em Popularidade:</strong> Enquanto Popularidade concentrou todas as sugestões em apenas <strong>23 artistas</strong> (1,15% do catálogo), o Cosseno distribuiu indicações por <strong>1.597 artistas na validação</strong> (79,85%) e <strong>1.608 no teste</strong> (80,40%), mantendo <code>vagas_completadas_por_popularidade = 0</code>.</li>
+          <li><strong>Teto Físico Decomposto:</strong> No teste de <code>04/12</code>, <strong>28,94%</strong> dos elegíveis (<code>5.740 / 19.837</code>) tiveram <code>novidades = ∅</code> no Top-2000 (<code>1.492</code> só repetiram o treino e <code>4.248</code> ouviram novidades apenas fora do Top-2000). Mantê-los no denominador oficial preserva a honestidade do corte <code>K=2000</code> sem viés <em>post-hoc</em>; sobre os <strong>14.097</strong> com descoberta atingível, o modelo acerta <strong>21,18%</strong> (estável face aos <strong>21,27%</strong> da validação).</li>
+          <li><strong>Lift de 16,1× sobre Acaso e 2,09× sobre Popularidade:</strong> Mesmo em janela de apenas 24 horas e com somente 3 sementes de entrada, o Cosseno supera um sorteio uniforme sem reposição em <strong>16,1×</strong> no HR@5 (<code>21,18%</code> vs. <code>1,31%</code>; e <strong>20,8×</strong> em Precision@5) e mais que dobra a Popularidade em todos os cortes (validação: <code>2,08×</code> em HR@5, <code>2,55×</code> em HR@1, <code>2,29×</code> em MRR@5 e <code>2,66×</code> em NDCG@5).</li>
+          <li><strong>Qualidade de Ranking no Topo:</strong> Não se trata de acerto aleatório no 5º slot: <strong>73,95%</strong> dos acertos surgem já no Top-3 (<strong>33,76%</strong> logo na 1ª posição), levando o Cosseno a <code>MRR@5 = 0,1205</code>, <code>NDCG@5 = 0,0768</code>, <code>Recall@5 = 7,02%</code> e <strong>22,20%</strong> de múltiplos acertos (<code>≥2</code> hits, vs. apenas <code>9,31%</code> da Popularidade).</li>
+          <li><strong>Sem Colapso em Popularidade:</strong> Enquanto Popularidade concentrou todas as sugestões em <strong>23 artistas</strong> (1,15% do catálogo na validação), o Cosseno distribuiu indicações por <strong>1.597 artistas na validação</strong> (79,85%) e <strong>1.608 no teste</strong> (80,40%), mantendo <code>vagas_completadas_por_popularidade = 0</code>.</li>
         </ul>
       </div>
 
@@ -1184,6 +1397,16 @@
           <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 31%; background: var(--accent)"></div></div>
           <span class="funnel-val">18.458 (03/12) · 19.837 (04/12)</span>
         </div>
+        <div class="funnel-step">
+          <strong>8. Com ≥1 Novo no Top-2000</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 22%; background: var(--ok)"></div></div>
+          <span class="funnel-val">12.612 (68,33%) · 14.097 (71,06%)</span>
+        </div>
+        <div class="funnel-step">
+          <strong>8b. Sem Novidade no Catálogo</strong>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width: 9%; background: var(--warn)"></div></div>
+          <span class="funnel-val">5.846 (1.747 rep. + 4.099 fora) · 5.740 (1.492 + 4.248)</span>
+        </div>
       </div>
 
       <h2>2. Gerenciamento de Estado, Memória e Concorrência</h2>
@@ -1277,10 +1500,28 @@
               <td>Fatoração espectral esparsa <code>TruncatedSVD(32, n_iter=7, random_state=42)</code> sobre presença <code>float32</code>; cosseno dos vetores latentes com <em>clipping</em> <code>&gt;= 0</code>.</td>
             </tr>
             <tr>
-              <td><strong>Hit Rate@5 (Validação 03/12)</strong></td>
+              <td><strong>Hit Rate@5 Oficial (Validação 03/12 · n=18.458)</strong></td>
               <td>6,98% (1.289 acertos)</td>
               <td><strong>14,53% (2.682 acertos)</strong></td>
               <td>9,77% (1.804 acertos)</td>
+            </tr>
+            <tr>
+              <td><strong>Hit Rate@5 Condicionado (03/12 · n=12.612)</strong></td>
+              <td>10,22% (8,0× acaso)</td>
+              <td><strong>21,27% (16,7× acaso · 21,18% no teste)</strong></td>
+              <td>14,30% (11,3× acaso)</td>
+            </tr>
+            <tr>
+              <td><strong>Ranking Condicionado (HR@1 · MRR@5 · NDCG@5 · R@5)</strong></td>
+              <td>2,89% · 0,0535 · 0,0290 · 2,34%</td>
+              <td><strong>7,35% · 0,1225 · 0,0773 · 7,05%</strong></td>
+              <td>4,57% · 0,0786 · 0,0490 · 4,63%</td>
+            </tr>
+            <tr>
+              <td><strong>Múltiplos Acertos (≥2 no Top-5)</strong></td>
+              <td>120 (9,31% dos acertos)</td>
+              <td><strong>618 (23,04% val. · 663 / 22,20% teste)</strong></td>
+              <td>353 (19,57% dos acertos)</td>
             </tr>
             <tr>
               <td><strong>Cobertura de Catálogo</strong></td>
@@ -1721,7 +1962,7 @@
           responsibility: "Construir o catálogo Top-2000 (&gt;=5 ouvintes), montar matriz esparsa binária <code>csr_matrix</code>, comparar Popularidade vs. Cosseno vs. TruncatedSVD-32 na validação de <code>03/12</code>, registrar métricas/artefato no MLflow, congelar o campeão com SHA-256 e avaliar o mesmo binário no teste de <code>04/12</code>.",
           dependencies: "Internas: <code>src/dados/lotes.py</code>, <code>src/modelos/recomendador.py</code>. Externas: <code>duckdb 1.4.4</code>, <code>scipy 1.16.3</code>, <code>scikit-learn 1.7.2</code>, <code>joblib 1.5.2</code>, <code>mlflow 3.6.0</code>.",
           contracts: "Entrada: fase CLI (<code>validar</code> ou <code>testar</code>) + banco DuckDB aprovado (<code>atual.json</code>) + partição diária correspondente. Saída: <code>campeao-3db7148c98d4.joblib</code> (<code>3,1 MB</code>), <code>selecao.json</code>, <code>validacao.json</code>, <code>teste.json</code> e runs no experimento <em>Descoberta musical</em>.",
-          trap: "Por que <code>pipeline.py</code> não apenas verifica o SHA-256 no teste, mas também valida <code>modelo['ids'] == base['ids']</code> e <code>relatorio_compativel()</code> na reexecução? Para garantir que uma re-execução da DAG em 03/12 nunca sobrescreva silenciosamente o campeão congelado caso os dados ou ambiente divergissem."
+          trap: "Por que <code>pipeline.py</code> não apenas verifica o SHA-256 no teste, mas também valida <code>modelo['ids'] == base['ids']</code> e <code>relatorio_compativel()</code> na reexecução? Para garantir que uma re-execução da DAG em 03/12 nunca sobrescreva silenciosamente o campeão congelado caso os dados ou ambiente divergissem. Além disso, por que <code>montar_avaliacao()</code> mantém ouvintes com <code>novidades = ∅</code> no denominador oficial? Para evitar viés de seleção <em>post-hoc</em> e refletir o custo do corte <code>K=2000</code> — enquanto a auditoria condicionada (<code>n=12.612</code> / <code>14.097</code>) isola o desempenho puro do ranqueador (<code>HR@5 = 21,18%</code>, <code>MRR@5 = 0,1205</code>, <code>NDCG@5 = 0,0768</code>)."
         },
         {
           title: "9. Análise Exploratória de Dados (EDA) Reprodutível",
@@ -1781,7 +2022,9 @@
         { term: "Baseline e Viés de Popularidade", cat: "modelos", keywords: "baseline popularidade cauda curta", definition: "Modelo de referência não personalizado que indica sempre os artistas de maior audiência global. Serviu de piso comparativo (6,98% HR@5) e expôs colapso de diversidade (apenas 23 artistas indicados).", anchor: "<code>src/modelos/recomendador.py</code> linha 34 + <code>resultados/validacao.json</code>" },
         { term: "Cold-Start (Partida a Frio)", cat: "modelos", keywords: "cold start usuario sessao", definition: "Cenário onde o sistema não possui histórico prévio do visitante. O Lado B contorna o cold-start de usuário via elicitação explícita de 3 sementes, mas mantém o catálogo fechado (sem cold-start de novos artistas).", anchor: "<code>src/servico/app.py</code> (<code>Escolhas</code>) + <code>frontend/src/main.tsx</code>" },
         { term: "Cauda Longa e Corte K=2000", cat: "modelos", keywords: "long tail catalogo esparsidade", definition: "Distribuição altamente assimétrica onde poucos artistas concentram muitas escutas (478.023 artistas no total; 54.538 com &gt;=5 ouvintes). O corte <code>CATALOGO=2000</code> retém 46,49% das escutas e mínimo de 99 ouvintes/artista.", anchor: "<code>src/modelos/pipeline.py</code> linha 29 + <code>notebooks/analise_exploratoria.ipynb</code> cél. 9" },
-        { term: "Hit Rate@5 (HR@5) e Teto Teórico", cat: "modelos", keywords: "hit rate metrica acuracia teto", definition: "Proporção de ouvintes elegíveis com ao menos 1 acerto entre as 5 recomendações inéditas. O teto teórico é limitado pela fração de ouvintes que de fato ouvem novidades do Top-2000 no dia (68,33% val. / 71,06% teste).", anchor: "<code>src/modelos/pipeline.py</code> (<code>avaliar</code>) + <code>analise_exploratoria.ipynb</code> cél. 13" },
+        { term: "Hit Rate@5 (HR@5) e Teto Teórico", cat: "modelos", keywords: "hit rate metrica acuracia teto novidades", definition: "Proporção de ouvintes elegíveis com ao menos 1 acerto entre as 5 recomendações inéditas (<code>14,53%</code> val. / <code>15,05%</code> teste). O teto teórico é limitado pela fração de ouvintes que de fato ouvem novidades do Top-2000 no dia (<code>68,33%</code> val. / <code>71,06%</code> teste): no grupo sem novidade, <code>1.747</code> (val.) / <code>1.492</code> (teste) só repetiram o treino e <code>4.099</code> / <code>4.248</code> descobriram artistas apenas fora do Top-2000. Condicionado ao subconjunto com novidade, o Cosseno atinge <code>21,27%</code> (val.) e <code>21,18%</code> (teste).", anchor: "<code>src/modelos/pipeline.py</code> (<code>avaliar</code>) + <code>analise_exploratoria.ipynb</code> cél. 13 + auditoria offline" },
+        { term: "Avaliação Incondicional vs. Condicionada (Denominador)", cat: "modelos", keywords: "denominador incondicional condicionado vies selecao cauda longa", definition: "A avaliação incondicional mantém todos os elegíveis que retornaram no dia (<code>18.458</code> / <code>19.837</code>), evitando viés de seleção futuro e penalizando o truncamento <code>K=2000</code>. A condicionada restringe o denominador aos ouvintes com ≥1 artista inédito no Top-2000 (<code>12.612</code> / <code>14.097</code>), revelando que a suposta alta <code>14,53% → 15,05%</code> foi na verdade estabilidade real (<code>21,27% → 21,18%</code>).", anchor: "<code>src/modelos/pipeline.py</code> (<code>montar_avaliacao</code>) + auditoria offline em DuckDB/Parquet" },
+        { term: "MRR@5, NDCG@5, Precision@5 e Recall@5", cat: "modelos", keywords: "mrr ndcg precision recall ranking ordem", definition: "Métricas sensíveis à posição e multiplicidade dos acertos (não persistidas no JSON oficial, mas apuradas na auditoria offline sobre o binário congelado). No teste (<code>04/12</code>, denominador condicionado): <code>HR@1 = 7,15%</code>, <code>HR@3 = 15,66%</code>, <code>Precision@5 = 5,54%</code> (<code>20,8×</code> o acaso), <code>Recall@5 = 7,02%</code>, <code>MRR@5 = 0,1205</code> e <code>NDCG@5 = 0,0768</code>; no denominador oficial: <code>MRR@5 = 0,0856</code> e <code>NDCG@5 = 0,0546</code>.", anchor: "Auditoria offline read-only sobre <code>modelos/campeao-3db7148c98d4.joblib</code> + partições <code>03/12</code> e <code>04/12</code>" },
         { term: "Cobertura de Catálogo", cat: "modelos", keywords: "coverage diversidade catalogo", definition: "Fração distinta dos 2.000 artistas que aparece ao menos uma vez nas recomendações geradas na avaliação. Cosseno atingiu 79,85% na validação (1.597 artistas) e 80,40% no teste (1.608).", anchor: "<code>src/modelos/pipeline.py</code> linha 135" },
         { term: "Fallback e Desempate Estável", cat: "modelos", keywords: "fallback popularidade argsort stable", definition: "Quando menos de 5 candidatos têm coocorrência positiva com as sementes, <code>ranking()</code> completa as vagas pela ordem prévia do catálogo (popularidade, desempate por nome) usando <code>np.argsort(..., kind='stable')</code>.", anchor: "<code>src/modelos/recomendador.py</code> linhas 38–43 + <code>tests/test_modelagem.py</code>" },
         { term: "Explicabilidade Intrínseca (XAI)", cat: "modelos", keywords: "xai explicacao artista_em_comum", definition: "Justificativa gerada diretamente pelos pesos internos do modelo (sem surrogate pós-hoc): identifica qual das 3 sementes maximiza a similaridade de cosseno com o artista indicado e exibe o total exato de ouvintes em comum.", anchor: "<code>src/modelos/recomendador.py</code> (<code>explicar</code>)" },
@@ -1834,10 +2077,10 @@
         },
         {
           num: 5, id: "q5", axis: "Validação & Métricas",
-          question: "Um Hit Rate@5 de 15,05% no teste final significa que o modelo erra 85% das vezes? Além disso, o que o Hit Rate@5 deixa de medir?",
-          thesis: "Não — interpretar 15,05% contra um teto imaginário de 100% é um erro metodológico, pois a métrica avalia apenas descoberta inédita no Top-2000 dentro de uma única janela de 24 horas (04/12). Ainda assim, HR@5 é binário e insensível à posição no ranking.",
-          evidence: "A célula 13 de <code>analise_exploratoria.ipynb</code> calcula o funil completo: dos 19.837 ouvintes elegíveis no teste (<code>resultados/teste.json</code>), apenas <strong>14.097 (71,06%)</strong> escutaram ao menos 1 artista novo dentro do Top-2000 em 04/12 (e <strong>68,33%</strong> na validação). Assim, 15,05% atinge 21,2% do teto máximo teórico e mais que dobra a Popularidade (6,98% → 14,53%). A seleção usa <code>max(METODOS, key=lambda m: comparacao[m]['acertos'])</code> em <code>pipeline.py</code>.",
-          limit: "HR@5 atribui o mesmo valor a um acerto na posição 1 ou na posição 5, além de ignorar múltiplos acertos (Recall@5). Como evolução futura, deveríamos registrar também <strong>NDCG@5</strong> e <strong>MRR@5</strong> no MLflow para avaliar qualidade de ordenação."
+          question: "O Hit Rate@5 oficial inclui no denominador ouvintes sem artistas novos no dia — isso faz sentido? Quais são as métricas reais de ranking do modelo?",
+          thesis: "Faz sentido manter todos os elegíveis no protocolo oficial (para evitar viés de seleção futuro e penalizar honestamente o corte K=2000), mas reportar só o HR@5 bruto subestima o ranqueador e mascara tendências. O padrão rigoroso combina os dois denominadores com métricas sensíveis à ordem.",
+          evidence: "A unidade avaliada são <strong>artistas inéditos no Top-2000</strong>. Dos <code>18.458</code> elegíveis na validação (<code>03/12</code>) e <code>19.837</code> no teste (<code>04/12</code>), <strong>5.846 (31,67%)</strong> e <strong>5.740 (28,94%)</strong> tiveram <code>novidades = ∅</code>: apenas <code>1.747</code> (9,46%) / <code>1.492</code> (7,52%) só repetiram o treino, enquanto <code>4.099</code> (22,21%) / <code>4.248</code> (21,41%) descobriram artistas novos fora do Top-2000. Na auditoria offline sobre o binário congelado no subconjunto atingível (<code>12.612</code> val. / <code>14.097</code> teste), o Cosseno alcança <strong>HR@5 = 21,27%</strong> (val.) e <strong>21,18%</strong> (teste, <strong>16,1×</strong> o acaso de <code>1,31%</code> e <strong>2,09×</strong> a Popularidade), <code>HR@1 = 7,15%</code>, <code>HR@3 = 15,66%</code>, <code>Precision@5 = 5,54%</code>, <code>Recall@5 = 7,02%</code>, <code>MRR@5 = 0,1205</code> e <code>NDCG@5 = 0,0768</code> (e <strong>73,95%</strong> dos acertos no Top-3). Isso também prova que o ganho bruto <code>14,53% → 15,05%</code> veio do teto maior (<code>68,33% → 71,06%</code>), com estabilidade real do modelo.",
+          limit: "<code>resultados/validacao.json</code>, <code>resultados/teste.json</code> e o MLflow registram apenas <code>hit_rate_5</code> global, <code>acertos</code>, <code>cobertura_catalogo</code> e <code>vagas_completadas_por_popularidade</code>; como evolução do pipeline, <code>pipeline.py</code> deveria persistir diretamente o HR@5 condicionado, <code>MRR@5</code> e <code>NDCG@5</code>."
         },
         {
           num: 6, id: "q6", axis: "Validação Offline vs. Online",
