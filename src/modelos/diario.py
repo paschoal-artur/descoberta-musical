@@ -2,8 +2,10 @@
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import tempfile
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import duckdb
@@ -11,14 +13,14 @@ import joblib
 import mlflow
 
 from src.dados.banco_treino import arquivos_da_particao, construir_banco
-from src.dados.lotes import trava
+from src.dados.lotes import salvar_json, trava
 from src.modelos import pipeline as p
 from src.modelos.recomendador import compactar_modelo, preparar_modelo
 
 EXPERIMENTO = "Descoberta musical · Diário"
 DIA = timedelta(days=1)
 HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
-PROTOCOLO = "1"
+PROTOCOLO = "2"
 
 
 def fontes(teste):
@@ -38,6 +40,71 @@ def fontes(teste):
         dia += DIA
     manifestos = {str(pasta.relative_to(p.DADOS)): p.sha256(pasta / "manifesto.json") for pasta in pastas}
     return arquivos, manifestos
+
+
+def publicar_campeao(binario, metodo, validacao, teste, catalogo, resultados, metricas_teste, pasta_publicacao=None):
+    """Promove o binário diário à API apenas se superar popularidade, tiver acertos no teste e não retroceder data."""
+    if (resultados[metodo]["acertos"] <= resultados["popularidade"]["acertos"]
+            or metricas_teste["ouvintes"] <= 0
+            or metricas_teste["acertos"] <= 0):
+        return {"promovido": False, "motivo": "criterio_qualidade_nao_atingido"}
+    destino_dir = Path(pasta_publicacao) if pasta_publicacao is not None else (p.MODELOS / "diario")
+    with trava(destino_dir):
+        referencia = destino_dir / "atual.json"
+        atual = {}
+        if referencia.is_file():
+            try:
+                atual = json.loads(referencia.read_text())
+            except (OSError, ValueError):
+                atual = {}
+        if atual.get("dia_teste") and str(teste) < str(atual["dia_teste"]):
+            return {
+                "promovido": False,
+                "motivo": "dia_mais_recente_ja_publicado",
+                "dia_publicado": atual["dia_teste"],
+            }
+        digest = p.sha256(binario)
+        nome = f"campeao-{teste}-{digest[:12]}.joblib"
+        destino = destino_dir / nome
+        if not (destino.is_file() and p.sha256(destino) == digest):
+            temporario = destino_dir / f".{nome}.tmp"
+            try:
+                shutil.copyfile(binario, temporario)
+                if p.sha256(temporario) != digest:
+                    raise ValueError("Falha de integridade ao copiar o binário diário")
+                os.replace(temporario, destino)
+            finally:
+                temporario.unlink(missing_ok=True)
+        registro = {
+            "arquivo": nome,
+            "sha256": digest,
+            "metodo": metodo,
+            "catalogo": catalogo,
+            "corte_utc": str(validacao),
+            "dia_teste": str(teste),
+            "origem": "diario",
+            "publicado_em_utc": datetime.now(timezone.utc).isoformat(),
+            "hit_rate_5_validacao": resultados[metodo]["hit_rate_5"],
+            "hit_rate_5_teste": metricas_teste["hit_rate_5"],
+        }
+        salvar_json(referencia, registro)
+        arquivos = []
+        for item in destino_dir.glob("campeao-*.joblib"):
+            if not item.is_file():
+                continue
+            try:
+                arquivos.append((item.stat().st_mtime_ns, item.name, item))
+            except OSError:
+                continue
+        arquivos.sort(reverse=True)
+        for _, _, antigo in arquivos[3:]:
+            if antigo == destino:
+                continue
+            try:
+                antigo.unlink()
+            except OSError:
+                pass
+        return {"promovido": True, "motivo": "promovido", "registro": registro}
 
 
 def comparar(db, pasta, validacao, teste):
@@ -68,8 +135,10 @@ def comparar(db, pasta, validacao, teste):
     mlflow.log_params({"campeao": melhor, "sha256": p.sha256(binario)})
     mlflow.log_metric("validacao_hit_rate_5", resultados[melhor]["hit_rate_5"])
     mlflow.log_metrics({f"teste_{k}": v for k, v in metricas_teste.items()})
-    mlflow.log_dict({"validacao": resultados, "campeao": melhor, "teste": metricas_teste}, "comparacao.json")
     mlflow.log_artifact(str(binario), artifact_path="modelo")
+    promocao = publicar_campeao(binario, melhor, validacao, teste, len(base["ids"]), resultados, metricas_teste)
+    mlflow.log_params({"promovido_api": "sim" if promocao["promovido"] else "nao", "motivo_promocao": promocao["motivo"]})
+    mlflow.log_dict({"validacao": resultados, "campeao": melhor, "teste": metricas_teste, "promocao": promocao}, "comparacao.json")
     mlflow.set_tag("mlflow.runName", f"{teste} · {melhor}")
     print(f"Teste {teste}: campeão {melhor}, Hit Rate@5 {metricas_teste['hit_rate_5']:.2%}", flush=True)
 

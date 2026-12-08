@@ -12,7 +12,7 @@ A DAG `coleta_listenbrainz` processa **um dia UTC encerrado por execução**, co
 
 A tarefa `publicar_tabelas` registra o horário real da publicação e o identificador da rodada. Também atualiza o [histórico por dia e lote](../resultados/historico-coleta.md), inclusive durante a recuperação de dias anteriores.
 
-A segunda DAG, `treino_diario`, espera a publicação da validação e do teste. Ela refaz o treino com o histórico acumulado até a véspera da validação usando os mesmos modelos SQL e testes do dbt. O MLflow registra os três candidatos e o teste do arquivo vencedor em **Descoberta musical · Diário**. Repetir uma rodada concluída com os mesmos manifestos e a mesma versão do protocolo reutiliza o registro. Os cortes horários e um exemplo de datas estão em [Campeão de cada dia](../README.md#campeão-de-cada-dia).
+A segunda DAG, `treino_diario`, espera a publicação da validação e do teste. Ela refaz o treino com o histórico acumulado até a véspera da validação usando os mesmos modelos SQL e testes do dbt. O MLflow registra os três candidatos e o teste do arquivo vencedor em **Descoberta musical · Diário**. Quando o campeão supera a popularidade na validação, acerta no teste e não retrocede `dia_teste`, o pipeline também promove atomicamente o binário para `modelos/diario/` (`atual.json` + `.joblib`), que a API FastAPI adota automaticamente após validar o SHA-256, mantendo o modelo oficial congelado como fallback e preservando o relatório oficial em `/experimento`. Repetir uma rodada concluída com os mesmos manifestos e a mesma versão do protocolo reutiliza o registro. Os cortes horários e um exemplo de datas estão em [Campeão de cada dia](../README.md#campeão-de-cada-dia).
 
 ## Responsabilidade de cada arquivo do dbt
 

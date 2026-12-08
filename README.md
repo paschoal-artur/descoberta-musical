@@ -39,7 +39,8 @@ flowchart TD
     S --> R["React exibe 5 recomendações explicadas"]
     T --> H["Resultados exibidos na aba Experimento"]
     E --> J["treino_diario · compara os três métodos na validação"]
-    J --> K["Testa o campeão no dia seguinte e registra no MLflow Diário"]
+    J --> K["Testa o campeão, registra no MLflow Diário e promove se aprovado"]
+    K -->|SHA-256 conferido| S
 ```
 
 ## Resultados observados
@@ -61,7 +62,7 @@ Em 03/12, **12.612 dos 18.458** ouvintes escutaram pelo menos um artista do cat�
 
 ## Campeão de cada dia
 
-A DAG `treino_diario` roda às **06h de Fortaleza**, espera as partições aprovadas e recupera dias pendentes desde a rodada de 05/12. No MLflow, abra **Descoberta musical · Diário**. Cada execução principal mostra a data do teste e o método vencedor. Expanda a linha para comparar popularidade, cosseno e SVD na validação. A execução principal contém o teste do vencedor, o arquivo do modelo, os hashes dos manifestos e o relatório do dbt. O experimento **Descoberta musical** e a API usam a versão oficial da apresentação.
+A DAG `treino_diario` roda às **06h de Fortaleza**, espera as partições aprovadas e recupera dias pendentes desde a rodada de 05/12. No MLflow, abra **Descoberta musical · Diário**. Cada execução principal mostra a data do teste e o método vencedor. Expanda a linha para comparar popularidade, cosseno e SVD na validação. A execução principal contém o teste do vencedor, o arquivo do modelo, os hashes dos manifestos e o relatório do dbt. Quando o campeão diário supera a linha de base por popularidade na validação, obtém acertos no teste e avança `dia_teste`, ele é promovido atomicamente para `modelos/diario/` (com SHA-256). A API FastAPI sobe imediatamente com o binário oficial congelado como fallback garantido e recarrega automaticamente o campeão diário após validar o SHA-256, expondo `origem`, `corte_utc` e `dia_teste` em `GET /saude`, enquanto a aba **Experimento** (`/experimento`) preserva os resultados oficiais de `03/12` e `04/12`.
 
 Na rodada de 08/12, o treino usa o histórico de 29/11 a 05/12, a validação escolhe o campeão em 06/12 e o teste avalia o arquivo escolhido em 07/12. O treino aceita escutas ouvidas e recebidas antes do início da validação e lotes publicados até o horário da previsão (limite exclusivo de 09h UTC). Na rotina diária, validação e teste contam as escutas entre 09h UTC e a meia-noite, disponíveis antes das 09h UTC seguintes. Assim é possível simular o que já havia sido publicado no instante de cada decisão. O experimento oficial usa o dia inteiro para avaliação.
 

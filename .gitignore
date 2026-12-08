@@ -17,6 +17,7 @@ dbt/.user.yml
 .venv-servico/
 modelos/.lock
 modelos/mlflow/
+modelos/diario/
 mlruns/
 frontend/node_modules/
 frontend/dist/

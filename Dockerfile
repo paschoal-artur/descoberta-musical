@@ -26,7 +26,7 @@ COPY dbt/ dbt/
 COPY bin/ bin/
 COPY dags/ dags/
 COPY tests/ tests/
-RUN mkdir -p .airflow dados/brutos dados/processados modelos/mlflow/artefatos mlruns \
+RUN mkdir -p .airflow dados/brutos dados/processados modelos/diario modelos/mlflow/artefatos mlruns \
     && chown -R dupla:dupla .airflow dados modelos mlruns \
     && chmod 700 .airflow \
     && chmod 755 bin/airflow-local

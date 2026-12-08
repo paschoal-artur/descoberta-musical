@@ -1,7 +1,9 @@
 """API do recomendador e distribuição da interface React no mesmo endereço."""
 import hashlib
 import json
+import logging
 import os
+import threading
 import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.modelos.recomendador import busca_normalizada, explicar, preparar_modelo
 
 RAIZ = Path(__file__).resolve().parents[2]
+logger = logging.getLogger(__name__)
 
 
 def normalizar_id(valor: str) -> str:
@@ -37,6 +40,9 @@ class SaudeResposta(BaseModel):
     metodo: str
     artistas: int
     versao: str
+    origem: str
+    corte_utc: str
+    dia_teste: str | None = None
 
 
 class ArtistaItem(BaseModel):
@@ -65,40 +71,108 @@ class RecomendacoesResposta(BaseModel):
     sugestoes: list[SugestaoItem]
 
 
+def _carregar_estado(pasta: Path, selecao: dict, *, origem_padrao: str):
+    arquivo = selecao["arquivo"]
+    if not isinstance(arquivo, str) or not arquivo or Path(arquivo).name != arquivo:
+        raise ValueError("Nome de arquivo inválido na seleção do modelo")
+    pasta_resolvida = pasta.resolve()
+    arq = (pasta_resolvida / arquivo).resolve()
+    if arq.parent != pasta_resolvida or not arq.is_file():
+        raise FileNotFoundError(f"Arquivo de modelo ausente em {pasta_resolvida}")
+    with arq.open("rb") as fd:
+        if hashlib.file_digest(fd, "sha256").hexdigest() != selecao["sha256"]:
+            raise RuntimeError("Falha ao conferir o modelo publicado")
+    modelo = preparar_modelo(joblib.load(arq))
+    origem = str(selecao.get("origem") or origem_padrao)
+    corte_utc = selecao.get("corte_utc") or ("2026-12-03" if origem == "oficial" else "")
+    dia_teste = selecao["dia_teste"] if "dia_teste" in selecao else ("2026-12-04" if origem == "oficial" else None)
+    dados_selecao = {
+        **selecao,
+        "origem": origem,
+        "corte_utc": str(corte_utc),
+        "dia_teste": str(dia_teste) if dia_teste is not None else None,
+    }
+    return {
+        "modelo": modelo,
+        "selecao": dados_selecao,
+        "por_id": {v: i for i, v in enumerate(modelo["ids"])},
+        "busca": [busca_normalizada(n) for n in modelo["nomes"]],
+    }
+
+
 def criar_app(
     pasta_modelos=RAIZ / "modelos",
     resultados=RAIZ / "resultados",
     interface=RAIZ / "frontend/dist",
     resultados_base=RAIZ / "resultados-base",
+    pasta_diario=None,
 ):
+    pasta_modelos = Path(pasta_modelos)
+    pasta_diario = Path(pasta_diario) if pasta_diario is not None else (pasta_modelos / "diario")
+    trava_modelo = threading.Lock()
+
+    def stat_diario():
+        try:
+            st = (pasta_diario / "atual.json").stat()
+            return (st.st_ino, st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            return None
+
+    def sincronizar_modelo(app):
+        chave = stat_diario()
+        if chave == app.state.diario_chave:
+            return app.state.ativo
+        with trava_modelo:
+            chave = stat_diario()
+            if chave == app.state.diario_chave:
+                return app.state.ativo
+            if chave is None:
+                app.state.ativo = app.state.oficial
+                app.state.diario_chave = None
+                return app.state.ativo
+            try:
+                selecao_diaria = json.loads((pasta_diario / "atual.json").read_text())
+                app.state.ativo = _carregar_estado(pasta_diario, selecao_diaria, origem_padrao="diario")
+                app.state.diario_chave = chave
+            except Exception as erro:
+                logger.warning("Falha ao carregar modelo diário em %s; mantendo versão anterior: %s", pasta_diario, erro)
+                app.state.diario_chave = chave
+            return app.state.ativo
+
     @asynccontextmanager
     async def iniciar(app):
-        selecao = json.loads((pasta_modelos / "selecao.json").read_text())
-        arq = pasta_modelos / selecao["arquivo"]
-        with arq.open("rb") as fd:
-            if hashlib.file_digest(fd, "sha256").hexdigest() != selecao["sha256"]:
-                raise RuntimeError("Falha ao conferir o modelo publicado")
-        modelo = preparar_modelo(joblib.load(arq))
-        app.state.modelo = modelo
-        app.state.selecao = selecao
-        app.state.por_id = {v: i for i, v in enumerate(modelo["ids"])}
-        app.state.busca = [busca_normalizada(n) for n in modelo["nomes"]]
+        selecao_oficial = json.loads((pasta_modelos / "selecao.json").read_text())
+        app.state.oficial = _carregar_estado(pasta_modelos, selecao_oficial, origem_padrao="oficial")
+        app.state.ativo = app.state.oficial
+        app.state.diario_chave = None
+        sincronizar_modelo(app)
         yield
 
     app = FastAPI(title="Lado B · Descoberta musical", version="1.0", lifespan=iniciar)
 
     @app.get("/saude", response_model=SaudeResposta, summary="Estado da API e versão do modelo")
     def saude():
-        return {"estado": "pronto", "metodo": app.state.modelo["metodo"],
-                "artistas": len(app.state.modelo["ids"]), "versao": app.state.selecao["sha256"][:12]}
+        estado = sincronizar_modelo(app)
+        selecao = estado["selecao"]
+        return {
+            "estado": "pronto",
+            "metodo": estado["modelo"]["metodo"],
+            "artistas": len(estado["modelo"]["ids"]),
+            "versao": selecao["sha256"][:12],
+            "origem": selecao["origem"],
+            "corte_utc": selecao["corte_utc"],
+            "dia_teste": selecao["dia_teste"],
+        }
 
     @app.get("/artistas", response_model=list[ArtistaItem], summary="Busca artistas no catálogo")
     def artistas(q: str = Query("", max_length=200), limite: int = Query(8, ge=1, le=30)):
+        estado = sincronizar_modelo(app)
         chave = busca_normalizada(q)
-        indices = [i for i, nome in enumerate(app.state.busca) if chave in nome]
+        busca = estado["busca"]
+        indices = [i for i, nome in enumerate(busca) if chave in nome]
         if chave:
-            indices.sort(key=lambda i: (app.state.busca[i] != chave, not app.state.busca[i].startswith(chave), i))
-        modelo = app.state.modelo
+            indices.sort(key=lambda i: (busca[i] != chave, not busca[i].startswith(chave), i))
+        modelo = estado["modelo"]
         return [{"id": modelo["ids"][i], "nome": modelo["nomes"][i]} for i in indices[:limite]]
 
     @app.post(
@@ -107,14 +181,19 @@ def criar_app(
         summary="Gera cinco recomendações a partir de três artistas",
     )
     def recomendar(escolhas: Escolhas):
+        estado = sincronizar_modelo(app)
         normalizados = [normalizar_id(artista) for artista in escolhas.artistas]
         if len(set(normalizados)) != 3:
             raise HTTPException(422, "Escolha três artistas diferentes.")
-        if any(artista not in app.state.por_id for artista in normalizados):
+        por_id = estado["por_id"]
+        if any(artista not in por_id for artista in normalizados):
             raise HTTPException(422, "Escolha artistas que aparecem na busca do catálogo.")
-        sementes = [app.state.por_id[nome] for nome in normalizados]
-        return {"metodo": app.state.modelo["metodo"], "versao": app.state.selecao["sha256"][:12],
-                "sugestoes": explicar(app.state.modelo, sementes)}
+        sementes = [por_id[nome] for nome in normalizados]
+        return {
+            "metodo": estado["modelo"]["metodo"],
+            "versao": estado["selecao"]["sha256"][:12],
+            "sugestoes": explicar(estado["modelo"], sementes),
+        }
 
     @app.get("/experimento", summary="Métricas de validação e teste do experimento temporal")
     def experimento():
@@ -126,7 +205,7 @@ def criar_app(
         referencia_teste = caminho if caminho.is_file() else resultados_base / "teste.json"
         if referencia_teste.is_file():
             dados = json.loads(referencia_teste.read_text())
-            if dados.get("sha256") == app.state.selecao["sha256"]:
+            if dados.get("sha256") == app.state.oficial["selecao"]["sha256"]:
                 teste = dados
         return {"validacao": validacao, "teste": teste, "dia_teste": "2026-12-04"}
 
@@ -135,4 +214,7 @@ def criar_app(
     return app
 
 
-app = criar_app(resultados=Path(os.environ.get("LADO_B_RESULTADOS", RAIZ / "resultados")))
+app = criar_app(
+    pasta_modelos=Path(os.environ.get("LADO_B_MODELOS", RAIZ / "modelos")),
+    resultados=Path(os.environ.get("LADO_B_RESULTADOS", RAIZ / "resultados")),
+)

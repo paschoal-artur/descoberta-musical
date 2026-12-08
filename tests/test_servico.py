@@ -1,5 +1,7 @@
 """Testa o contrato HTTP sobre o binário distribuído no repositório."""
+import hashlib
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -9,8 +11,12 @@ from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import joblib
+import numpy as np
 import uvicorn
 
+from src.dados.lotes import salvar_json
+from src.modelos.recomendador import compactar_modelo
 from src.servico.app import RAIZ, criar_app
 
 
@@ -99,6 +105,103 @@ class TesteServico(unittest.TestCase):
                 with urlopen(url + "/experimento", timeout=4) as resp:
                     dados = json.load(resp)
                 self.assertIsNone(dados["teste"])
+            finally:
+                server.should_exit = True
+                thread.join(5)
+                soquete.close()
+
+    def test_recarrega_modelo_diario_e_faz_fallback_para_oficial(self):
+        oficial = json.loads((RAIZ / "modelos/selecao.json").read_text())
+        nomes = ["Alfa", "Beta", "Gama", "Delta", "Épsilon", "Zeta", "Eta", "Teta"]
+        ids = ["alfa", "beta", "gama", "delta", "épsilon", "zeta", "eta", "teta"]
+        comum = np.zeros((8, 8), dtype=np.int32)
+        np.fill_diagonal(comum, [30, 25, 20, 18, 16, 14, 12, 10])
+        comum[0, 3] = comum[3, 0] = 8
+        comum[1, 4] = comum[4, 1] = 6
+        modelo_diario = compactar_modelo({
+            "metodo": "cosseno",
+            "ids": ids,
+            "nomes": nomes,
+            "publico": np.diag(comum).copy(),
+            "comum": comum,
+            "corte_utc": "2026-12-04",
+        })
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pasta_diario = Path(tmp) / "diario"
+            pasta_diario.mkdir()
+            url, server, thread, soquete = subir_app(criar_app(pasta_diario=pasta_diario))
+            try:
+                with urlopen(url + "/saude", timeout=4) as resp:
+                    saude_inicial = json.load(resp)
+                self.assertEqual(saude_inicial["origem"], "oficial")
+                self.assertEqual(saude_inicial["versao"], oficial["sha256"][:12])
+                self.assertEqual(saude_inicial["artistas"], 2000)
+
+                tmp_joblib = pasta_diario / "modelo.tmp"
+                joblib.dump(modelo_diario, tmp_joblib, compress=3)
+                with tmp_joblib.open("rb") as fd:
+                    digest = hashlib.file_digest(fd, "sha256").hexdigest()
+                nome_bin = f"campeao-2026-12-05-{digest[:12]}.joblib"
+                os.replace(tmp_joblib, pasta_diario / nome_bin)
+                salvar_json(pasta_diario / "atual.json", {
+                    "arquivo": nome_bin,
+                    "sha256": digest,
+                    "metodo": "cosseno",
+                    "catalogo": 8,
+                    "corte_utc": "2026-12-04",
+                    "dia_teste": "2026-12-05",
+                    "origem": "diario",
+                })
+
+                with urlopen(url + "/saude", timeout=4) as resp:
+                    saude_diario = json.load(resp)
+                self.assertEqual(saude_diario["origem"], "diario")
+                self.assertEqual(saude_diario["versao"], digest[:12])
+                self.assertEqual(saude_diario["corte_utc"], "2026-12-04")
+                self.assertEqual(saude_diario["dia_teste"], "2026-12-05")
+                self.assertEqual(saude_diario["artistas"], 8)
+
+                with urlopen(url + "/artistas?q=alfa", timeout=4) as resp:
+                    busca = json.load(resp)
+                self.assertEqual(busca[0]["id"], "alfa")
+
+                req = Request(
+                    url + "/recomendacoes",
+                    data=json.dumps({"artistas": ["alfa", "beta", "gama"]}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(req, timeout=4) as resp:
+                    recs = json.load(resp)
+                self.assertEqual(recs["versao"], digest[:12])
+                self.assertEqual(len({s["id"] for s in recs["sugestoes"]}), 5)
+
+                with urlopen(url + "/experimento", timeout=4) as resp:
+                    exp = json.load(resp)
+                self.assertEqual(exp["teste"]["sha256"], oficial["sha256"])
+
+                # SHA-256 inválido mantém o último modelo válido carregado.
+                salvar_json(pasta_diario / "atual.json", {
+                    "arquivo": nome_bin,
+                    "sha256": "0" * 64,
+                    "metodo": "cosseno",
+                    "catalogo": 8,
+                    "corte_utc": "2026-12-04",
+                    "dia_teste": "2026-12-05",
+                    "origem": "diario",
+                })
+                with urlopen(url + "/saude", timeout=4) as resp:
+                    saude_pos_erro = json.load(resp)
+                self.assertEqual(saude_pos_erro["origem"], "diario")
+                self.assertEqual(saude_pos_erro["versao"], digest[:12])
+
+                # Remoção de atual.json volta imediatamente ao modelo oficial congelado.
+                (pasta_diario / "atual.json").unlink()
+                with urlopen(url + "/saude", timeout=4) as resp:
+                    saude_fallback = json.load(resp)
+                self.assertEqual(saude_fallback["origem"], "oficial")
+                self.assertEqual(saude_fallback["versao"], oficial["sha256"][:12])
+                self.assertEqual(saude_fallback["artistas"], 2000)
             finally:
                 server.should_exit = True
                 thread.join(5)

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -57,3 +58,73 @@ class TesteDiario(unittest.TestCase):
             args = (db, dia, {"ids": ids}, np.array([1]), contagens)
             self.assertEqual(pipeline.montar_avaliacao(*args, hora_previsao=diario.HORA)[0][2], {4})
             self.assertEqual(pipeline.montar_avaliacao(*args)[0][2], {3, 4, 5, 6})
+
+    def test_publicacao_diaria_promove_valida_e_poda_binarios_antigos(self):
+        resultados = {
+            "popularidade": {"acertos": 10, "hit_rate_5": 0.10},
+            "cosseno": {"acertos": 20, "hit_rate_5": 0.20},
+        }
+        teste_ok = {"ouvintes": 100, "acertos": 15, "hit_rate_5": 0.15}
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            destino = raiz / "diario"
+            for offset in range(4):
+                teste = date(2026, 12, 4) + timedelta(days=offset)
+                validacao = teste - diario.DIA
+                binario = raiz / f"modelo-{offset}.joblib"
+                binario.write_bytes(f"conteudo-{offset}".encode())
+                res = diario.publicar_campeao(
+                    binario, "cosseno", validacao, teste, 2000, resultados, teste_ok, pasta_publicacao=destino
+                )
+                self.assertTrue(res["promovido"])
+                self.assertEqual(res["motivo"], "promovido")
+
+            atual = json.loads((destino / "atual.json").read_text())
+            self.assertEqual(atual["dia_teste"], "2026-12-07")
+            self.assertEqual(atual["corte_utc"], "2026-12-06")
+            self.assertEqual(atual["origem"], "diario")
+            self.assertEqual(pipeline.sha256(destino / atual["arquivo"]), atual["sha256"])
+
+            mantidos = sorted(p.name for p in destino.glob("campeao-*.joblib"))
+            self.assertEqual(len(mantidos), 3)
+            self.assertIn(atual["arquivo"], mantidos)
+            self.assertFalse(any("2026-12-04" in nome for nome in mantidos))
+
+            # Não retrocede para uma data de teste mais antiga.
+            antigo = raiz / "antigo.joblib"
+            antigo.write_bytes(b"antigo")
+            recusado_data = diario.publicar_campeao(
+                antigo, "cosseno", date(2026, 12, 5), date(2026, 12, 6), 2000, resultados, teste_ok, pasta_publicacao=destino
+            )
+            self.assertFalse(recusado_data["promovido"])
+            self.assertEqual(recusado_data["motivo"], "dia_mais_recente_ja_publicado")
+            self.assertEqual(json.loads((destino / "atual.json").read_text())["dia_teste"], "2026-12-07")
+
+            # Bloqueia candidato que não supera popularidade ou não acerta no teste.
+            novo = raiz / "novo.joblib"
+            novo.write_bytes(b"novo")
+            recusado_pop = diario.publicar_campeao(
+                novo,
+                "popularidade",
+                date(2026, 12, 7),
+                date(2026, 12, 8),
+                2000,
+                resultados,
+                teste_ok,
+                pasta_publicacao=destino,
+            )
+            self.assertFalse(recusado_pop["promovido"])
+            self.assertEqual(recusado_pop["motivo"], "criterio_qualidade_nao_atingido")
+
+            recusado_teste = diario.publicar_campeao(
+                novo,
+                "cosseno",
+                date(2026, 12, 7),
+                date(2026, 12, 8),
+                2000,
+                resultados,
+                {"ouvintes": 100, "acertos": 0, "hit_rate_5": 0.0},
+                pasta_publicacao=destino,
+            )
+            self.assertFalse(recusado_teste["promovido"])
+            self.assertEqual(recusado_teste["motivo"], "criterio_qualidade_nao_atingido")
