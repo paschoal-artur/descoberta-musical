@@ -1968,9 +1968,9 @@
           title: "9. Análise Exploratória de Dados (EDA) Reprodutível",
           layer: "Pesquisa &amp; Evidência",
           files: ["notebooks/analise_exploratoria.ipynb"],
-          responsibility: "Auditar quantitativamente sobre os Parquets e DuckDB aprovados os números que justificam o recorte temporal, a normalização NFC, o corte <code>CATALOGO=2000</code>, a binarização contra contas hiperativas e o teto teórico do funil de avaliação.",
-          dependencies: "Internas: Parquets particionados, <code>config/lotes-validacao.json</code> e <code>dados/processados/dbt/2026-12-03/atual.json</code>. Externas: <code>duckdb</code>, <code>numpy</code>, <code>json</code>.",
-          contracts: "Entrada: artefatos congelados no container Airflow (<code>/app</code>). Saída: células executadas provando <code>62.847</code> escutas barradas pelo corte, <code>17.051</code> variações unificadas, <code>25,87%</code> sem <code>artist_credit_id</code>, <code>224</code> contas com &gt;2.000 escutas e teto teórico de <code>68,33%</code> (val.) / <code>71,06%</code> (teste).",
+          responsibility: "Ler os CSVs diários com pandas e medir os resultados que justificam o recorte temporal, a normalização NFC, o corte <code>CATALOGO=2000</code>, a binarização contra contas hiperativas e o teto teórico do funil de avaliação.",
+          dependencies: "A EDA lê seis CSVs de eventos e o manifesto em <code>dados/processados/eda-csv/</code>. Usa pandas, NumPy e Matplotlib.",
+          contracts: "O notebook reconstrói o recorte diretamente das escutas e mostra <code>62.847</code> escutas barradas pelo corte, <code>17.051</code> variações unificadas, <code>25,87%</code> sem <code>artist_credit_id</code>, <code>224</code> contas com &gt;2.000 escutas e teto teórico de <code>68,33%</code> (val.) / <code>71,06%</code> (teste).",
           trap: "Por que não usar <code>artist_credit_id</code> como identificador único do catálogo no lugar do nome normalizado? A célula 7 do notebook prova que <strong>25,87%</strong> das escutas pós-corte no ListenBrainz não possuem <code>artist_credit_id</code> (nulo); descartá-las eliminaria mais de um quarto dos dados."
         },
         {

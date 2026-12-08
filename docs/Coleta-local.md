@@ -30,11 +30,25 @@ O Airflow define **quando** rodar cada etapa e bloqueia etapas seguintes em caso
 
 Se qualquer um dos **16 testes do dbt** falhar, a DAG falha em `transformar_e_testar`: a referência anterior (`atual.json`) permanece intacta e `avaliar_modelo` é bloqueada em `upstream_failed`. [Demonstração de falha controlada](Demonstrar-falha.md)
 
-## Análise Exploratória (EDA) e execução nativa
+## Dados para o notebook
 
-Os dados preparados podem ser inspecionados diretamente via DuckDB no notebook [notebooks/analise_exploratoria.ipynb](../notebooks/analise_exploratoria.ipynb), que documenta a cobertura do catálogo Top-2.000, normalização de nomes, perfis de atividade e o funil completo de elegibilidade.
+A [análise exploratória](../notebooks/analise_exploratoria.ipynb) abre seis CSVs de eventos, um por dia UTC, e o manifesto `fontes.json` em `dados/processados/eda-csv/`. Para usar o material em outro computador, copie essa pasta inteira ou gere os arquivos na raiz do repositório. O conversor lê o formato nativo dos lotes Spark do ListenBrainz, reaproveita os lotes locais verificados e baixa os faltantes. Os eventos conservam seus horários e as repetições originais para aplicar os filtros no notebook.
 
-Para execução nativa sem Docker (Linux ou WSL2 com Python 3.12, Bash, `flock` e Node 22.12+ / 24):
+```sh
+# Preparação única, em um ambiente com pyarrow (já incluído em .venv-modelos).
+.venv-modelos/bin/python -m src.dados.preparar_csv_eda
+```
+
+Para executar a EDA com um kernel independente, crie o ambiente abaixo e selecione `.venv-eda/bin/python` no Jupyter ou no VS Code. As tabelas e o gráfico da execução completa também ficam visíveis no notebook versionado.
+
+```sh
+python3 -m venv .venv-eda
+.venv-eda/bin/pip install -r config/requirements-eda.txt
+```
+
+## Execução nativa do pipeline
+
+Em Linux ou WSL2, a execução usa Python 3.12, Bash, `flock` e Node 22.12+ ou 24.
 
 ```sh
 python3.12 -m venv .venv

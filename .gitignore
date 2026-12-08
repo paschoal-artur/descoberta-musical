@@ -13,6 +13,7 @@ resultados/.lock
 dbt/target/
 dbt/logs/
 dbt/.user.yml
+.venv-eda/
 .venv-modelos/
 .venv-servico/
 modelos/.lock
