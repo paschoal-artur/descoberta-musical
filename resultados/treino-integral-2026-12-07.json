@@ -1,0 +1,47 @@
+{
+  "protocolo": "5-mbid-integral-sob-demanda-7d-cosseno-2-vagas",
+  "experimento_mlflow": "6",
+  "run_mlflow": "e3cde8f0331244c184e5d367b486f0f9",
+  "dados_sha256": "00f2edbe4177c96dd3aa081de14530807bb86377f4afa8dc40f68b6ee6b88ab7",
+  "inicio_treino": "2026-11-29",
+  "dia_validacao": "2026-12-06",
+  "dia_teste": "2026-12-07",
+  "catalogo": 212454,
+  "criterio_catalogo": "todos_do_treino",
+  "validacao": {
+    "svd": {
+      "ouvintes": 21908,
+      "acertos": 1015,
+      "hit_rate_5": 0.046330107723206136,
+      "artistas_recomendados": 30162,
+      "cobertura_catalogo": 0.1419695557626592,
+      "vagas_completadas_por_popularidade": 0
+    },
+    "cosseno": {
+      "ouvintes": 21908,
+      "acertos": 1605,
+      "hit_rate_5": 0.07326090925689246,
+      "artistas_recomendados": 34138,
+      "cobertura_catalogo": 0.16068419516695379,
+      "vagas_completadas_por_popularidade": 55
+    },
+    "popularidade": {
+      "ouvintes": 21908,
+      "acertos": 968,
+      "hit_rate_5": 0.044184772685776884,
+      "artistas_recomendados": 28,
+      "cobertura_catalogo": 0.00013179323524151112,
+      "vagas_completadas_por_popularidade": 0
+    }
+  },
+  "campeao": "cosseno",
+  "sha256": "a1e470df9762b4d46b5d0d68a06285dd242a129144e4e9f71db60449b25694ba",
+  "teste": {
+    "ouvintes": 25733,
+    "acertos": 2134,
+    "hit_rate_5": 0.08292853534372206,
+    "artistas_recomendados": 38038,
+    "cobertura_catalogo": 0.17904111007559284,
+    "vagas_completadas_por_popularidade": 80
+  }
+}

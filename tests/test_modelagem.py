@@ -15,8 +15,8 @@ from scipy.sparse import csr_matrix
 
 from src.dados.lotes import salvar_json
 from src.modelos import pipeline
-from src.modelos.catalogo_amplo import CossenoPorTrio, recomendar
-from src.modelos.recomendador import compactar_modelo, explicar, preparar_modelo, ranking
+from src.modelos.catalogo_amplo import recomendar
+from src.modelos.recomendador import CossenoPorTrio, afinidades_do_trio, compactar_modelo, explicar, preparar_modelo, ranking
 
 
 class TesteModelagem(unittest.TestCase):
@@ -64,6 +64,34 @@ class TesteModelagem(unittest.TestCase):
             np.testing.assert_array_equal(afinidades, denso["similaridade"][trio])
             esperado, _ = ranking(denso, trio, conhecidos, vagas_trio=2)
             np.testing.assert_array_equal(recomendar(afinidades, livres, 12), esperado)
+
+    def test_catalogo_diario_inclui_artista_de_um_ouvinte_e_pontua_so_o_trio(self):
+        with duckdb.connect() as db:
+            db.execute("""create table perfil_ouvinte_mbid as
+                select u as ouvinte, 'id-' || a as artista, 1 + u as total_escutas
+                from range(11) artistas(a), range(7) ouvintes(u) where u < 1 + (a % 7)""")
+            db.execute("create table nomes_mbid as select distinct artista as mbid, artista as nome from perfil_ouvinte_mbid")
+            base, _, _, presenca = pipeline.ler_treino(db, usar_mbids=True, catalogo_completo=True)
+        self.assertEqual(len(base["ids"]), 11)
+        self.assertEqual(base["publico"][-1], 1)
+        sementes = [0, 5, 10]
+        for metodo in pipeline.METODOS:
+            with self.subTest(metodo=metodo):
+                modelo = preparar_modelo(compactar_modelo(pipeline.ajustar(base, presenca, metodo)))
+                self.assertNotIn("similaridade", modelo)
+                self.assertNotIn("comum", modelo)
+                recomendados = explicar(modelo, sementes)
+                self.assertEqual(len({r["id"] for r in recomendados}), 5)
+                comum = (presenca.T @ presenca).toarray()
+                denso = dict(base, metodo=metodo, comum=comum)
+                del denso["indice"]
+                if metodo == "svd":
+                    vetores = modelo["vetores"]
+                    denso["similaridade"] = np.maximum(vetores @ vetores.T, 0)
+                    # BLAS pode arredondar empates de modo diferente dependendo do tamanho do bloco.
+                    np.testing.assert_allclose(afinidades_do_trio(modelo, sementes), denso["similaridade"][sementes], atol=1e-6)
+                else:
+                    self.assertEqual(recomendados, explicar(denso, sementes))
 
     def test_compactar_e_preparar_modelo_cosseno(self):
         comum = np.array([[100, 10, 0], [10, 20, 5], [0, 5, 25]], dtype=np.int32)

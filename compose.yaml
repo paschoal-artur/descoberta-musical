@@ -39,6 +39,8 @@ services:
     build:
       context: .
       target: servico
+    environment:
+      OPENBLAS_NUM_THREADS: "2"
     init: true
     restart: unless-stopped
     ports:

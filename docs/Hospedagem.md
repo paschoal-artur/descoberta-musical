@@ -32,7 +32,17 @@ A DAG `coleta_listenbrainz` está configurada com `catchup=True` a partir de `20
 - `2026-12-04`: coleta até `03/12`, executa o `dbt build` e reproduz a validação de `03/12`.
 - `2026-12-05`: coleta `04/12`, executa o `dbt build` e avalia o modelo congelado no teste final de `04/12`.
 
-A coleta continua diariamente. A DAG `treino_diario` recupera as datas a partir de 05/12, publica um campeão por dia no experimento **Descoberta musical · Diário** e promove automaticamente os binários aprovados pelo volume compartilhado `modelos` para o serviço `servico` (com conferência de SHA-256 e fallback para o binário oficial congelado). Os serviços precisam estar em execução para o disparo às 06h de Fortaleza. Com os volumes preservados, o Airflow recupera as datas pendentes ao reiniciar.
+A coleta continua diariamente. A DAG `treino_diario` recupera as datas a partir de 05/12, publica um campeão por dia no experimento **Descoberta musical · Diário por MBID** e promove automaticamente os binários aprovados pelo volume compartilhado `modelos` para o serviço `servico` (com conferência de SHA-256 e fallback para o binário oficial congelado). Os serviços precisam estar em execução para o disparo às 06h de Fortaleza. Com os volumes preservados, o Airflow recupera as datas pendentes ao reiniciar.
+
+Para conferir uma atualização do catálogo integral em uma instalação com as coletas disponíveis, execute na raiz do projeto, substituindo a data pelo dia de teste encerrado desejado.
+
+```sh
+docker compose build airflow servico
+docker compose up -d --no-build --wait
+docker compose exec -T airflow .venv-modelos/bin/python -u - 2026-12-07 < bin/ensaio-docker.py
+```
+
+O ensaio confere os testes do dbt, os três métodos no MLflow, a assinatura do campeão e cinco recomendações da API. Uma rodada já concluída com os mesmos dados e protocolo permite recuperar o binário do MLflow para o volume local. Em `GET /saude`, a publicação diária informa `criterio_catalogo=todos_do_treino`, a contagem de artistas daquela janela e a versão do binário.
 
 Para disparar manualmente uma execução para um dia específico dentro da janela:
 

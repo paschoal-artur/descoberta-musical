@@ -1,6 +1,5 @@
 -r requirements-servico.txt
 duckdb==1.4.4
-scipy==1.16.3
 scikit-learn==1.7.2
 mlflow==3.6.0
 SQLAlchemy==2.0.44

@@ -22,7 +22,7 @@ EXPERIMENTO = "Descoberta musical · Diário por MBID"
 DIA = timedelta(days=1)
 HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
 JANELA_DIAS = 7
-PROTOCOLO = f"4-mbid-{JANELA_DIAS}d-cosseno-{VAGAS_TRIO}-vagas"
+PROTOCOLO = f"5-mbid-integral-sob-demanda-{JANELA_DIAS}d-cosseno-{VAGAS_TRIO}-vagas"
 
 
 def inicio_treino(validacao):
@@ -122,7 +122,8 @@ def publicar_campeao(binario, metodo, validacao, teste, catalogo, resultados, me
 
 
 def comparar(db, pasta, validacao, teste):
-    base, usuarios, contagens, presenca = p.ler_treino(db, corte=validacao, usar_mbids=True)
+    base, usuarios, contagens, presenca = p.ler_treino(db, corte=validacao, usar_mbids=True, catalogo_completo=True)
+    mlflow.log_params({"catalogo": len(base["ids"]), "criterio_catalogo": base["criterio_catalogo"]})
     perfis = p.montar_avaliacao(db, validacao, base, usuarios, contagens, hora_previsao=HORA)
     resultados = {}
     melhor = None
@@ -136,6 +137,7 @@ def comparar(db, pasta, validacao, teste):
                                    vagas_trio=vagas_publicadas(modelo), catalogo=len(base["ids"]), sementes=3, sugestoes=5,
                                    dimensoes_svd=p.DIMENSOES if metodo == "svd" else 0))
             mlflow.log_metrics(metricas)
+        print(f"Validação {validacao} · {metodo} · {metricas}", flush=True)
         resultados[metodo] = metricas
         # Em caso de empate, conserva o primeiro método na ordem do experimento oficial.
         if melhor is None or metricas["acertos"] > resultados[melhor]["acertos"]:
@@ -157,6 +159,31 @@ def comparar(db, pasta, validacao, teste):
     print(f"Teste {teste}: campeão {melhor}, Hit Rate@5 {metricas_teste['hit_rate_5']:.2%}", flush=True)
 
 
+def restaurar_publicacao(run, pasta, teste):
+    """Uma execução já avaliada também pode abastecer um volume novo a partir do MLflow."""
+    parametros = run.data.params
+    if parametros.get("promovido_api") != "sim":
+        return
+    destino = p.MODELOS / "diario"
+    referencia = destino / "atual.json"
+    if referencia.is_file():
+        atual = json.loads(referencia.read_text())
+        if atual["dia_teste"] > str(teste):
+            return
+        if atual["sha256"] == parametros["sha256"] and (destino / atual["arquivo"]).is_file():
+            if p.sha256(destino / atual["arquivo"]) == parametros["sha256"]:
+                return
+    cliente = mlflow.MlflowClient()
+    with tempfile.TemporaryDirectory(dir=pasta) as tmp:
+        binario = Path(cliente.download_artifacts(run.info.run_id, "modelo/campeao.joblib", tmp))
+        if p.sha256(binario) != parametros["sha256"]:
+            raise ValueError("O modelo no MLflow diverge da assinatura registrada.")
+        relatorio = Path(cliente.download_artifacts(run.info.run_id, "comparacao.json", tmp))
+        medidas = json.loads(relatorio.read_text())
+        publicar_campeao(binario, parametros["campeao"], teste - DIA, teste, int(parametros["catalogo"]),
+                         medidas["validacao"], medidas["teste"])
+
+
 def executar(teste, rodada=None):
     if teste < p.TESTE:
         raise ValueError(f"O primeiro dia de teste diário é {p.TESTE}")
@@ -174,6 +201,7 @@ def executar(teste, rodada=None):
         filtro = " and ".join(f"tags.{k} = '{v}'" for k, v in tags.items())
         anteriores = mlflow.MlflowClient().search_runs([experimento], filtro + " and attributes.status = 'FINISHED'")
         if anteriores:
+            restaurar_publicacao(anteriores[0], pasta, teste)
             print(f"Campeão de {teste} já registrado: {anteriores[0].info.run_id}", flush=True)
             return anteriores[0].info.run_id
         if rodada:

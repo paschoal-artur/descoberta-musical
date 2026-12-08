@@ -10,41 +10,10 @@ from time import perf_counter
 import duckdb
 import mlflow
 import numpy as np
-from scipy.sparse import csr_matrix
 
 from src.dados.banco_treino import construir_banco
 from src.modelos import diario, pipeline as p
 from src.modelos.recomendador import VAGAS_TRIO, ordenar_afinidades, ranking
-
-
-class CossenoPorTrio:
-    """Índices binários internos. Cada linha de ouvinte é uma posição no índice."""
-    def __init__(self, contagens):
-        self.por_ouvinte = contagens.astype(np.int32)
-        self.por_ouvinte.data.fill(1)
-        self.por_artista = self.por_ouvinte.T.tocsr()
-        self.normas = np.sqrt(np.diff(self.por_artista.indptr).astype(np.float32))
-
-    def afinidades(self, trio):
-        # Só este bloco de três linhas é denso. O produto é o público em comum.
-        comuns = (self.por_artista[trio] @ self.por_ouvinte).toarray()
-        return comuns.astype(np.float32) / (self.normas[trio, None] * self.normas)
-
-    def bytes_dos_indices(self):
-        return self.normas.nbytes + sum(m.data.nbytes + m.indices.nbytes + m.indptr.nbytes
-                                        for m in (self.por_ouvinte, self.por_artista))
-
-
-def ler_catalogo_amplo(db):
-    db.execute("""create or replace temporary table catalogo as
-        select artista, publico, (row_number() over(order by publico desc, artista)-1)::integer as indice
-        from (select artista, count(*) as publico from perfil_ouvinte_mbid group by artista)""")
-    ids, publico = zip(*db.execute("select artista, publico from catalogo order by indice").fetchall())
-    pares = db.execute("""select ouvinte, indice, total_escutas from perfil_ouvinte_mbid
-                          join catalogo using(artista) order by ouvinte, indice""").fetchnumpy()
-    usuarios, linhas = np.unique(pares["ouvinte"], return_inverse=True)
-    contagens = csr_matrix((pares["total_escutas"], (linhas, pares["indice"])), shape=(len(usuarios), len(ids)))
-    return {"ids": ids, "identidade_artista": "mbid"}, np.asarray(publico), usuarios, contagens
 
 
 def recomendar(afinidades, disponiveis, limite):
@@ -69,11 +38,12 @@ def comparar(db, dia, amostra=None):
     atual = p.ajustar(base, presenca, "cosseno")
     originais = p.montar_avaliacao(db, dia, base, usuarios, contagens, hora_previsao=diario.HORA, por_ouvinte=True)
     del presenca, contagens
-    completo, publico, usuarios, contagens = ler_catalogo_amplo(db)
+    completo, usuarios, contagens, _ = p.ler_treino(db, corte=validacao, usar_mbids=True, catalogo_completo=True)
+    publico = completo["publico"]
     if list(completo["ids"][:len(atual["ids"])]) != atual["ids"]:
         raise ValueError("Os índices dos dois catálogos divergem.")
     perfis = p.montar_avaliacao(db, dia, completo, usuarios, contagens, hora_previsao=diario.HORA, por_ouvinte=True)
-    indice = CossenoPorTrio(contagens)
+    indice = completo["indice"]
     creditos = np.asarray(contagens.sum(axis=0)).ravel()
     limites = {"atual": len(atual["ids"]), "minimo_cinco": int((publico >= 5).sum()), "completo": len(publico)}
     pessoas = sorted(originais.keys() & perfis.keys())

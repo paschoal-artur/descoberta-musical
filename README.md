@@ -78,7 +78,17 @@ O experimento **Descoberta musical · Créditos de artistas** compara o catálog
 
 Na comparação de 04 a 07/12, a base pareada somou 78.788 avaliações de ouvinte por dia. O catálogo por nome acertou 11.290 vezes (14,33%) e o catálogo por MBID, 12.503 (15,87%). No treino fixo que alimentou essa comparação, 4.760.236 escutas já continham pelo menos um MBID, 392.114 receberam créditos por correspondência de grafia e 1.073.358 ficaram sem identificação de artista.
 
-## Cosseno com o catálogo completo
+## Catálogo do treino diário e da API
+
+Cada rodada diária inclui todos os MBIDs presentes nas escutas de treino da janela, inclusive artistas com um único ouvinte. O tamanho varia a cada dia. O cosseno guarda um índice esparso de presença por ouvinte e artista. Ao receber um trio, a API calcula três linhas de público em comum e afinidade. O SVD guarda os vetores dos artistas e também calcula a afinidade do trio sob demanda. A popularidade usa a ordem de público do treino. A validação diária compara os três métodos sobre o mesmo catálogo.
+
+Em `GET /saude`, `artistas` informa a contagem da versão carregada, `criterio_catalogo` informa o recorte e `calculo_afinidade` indica como o modelo atende a requisição. A busca aceita nome ou MBID. O parâmetro `limite` controla quantas sugestões a busca devolve. A referência histórica reproduzível de 04/12 usa o Top 2.000.
+
+Na rodada de 07/12, o treino incluiu 212.454 artistas. Na validação de 06/12, o cosseno acertou para 1.605 dos 21.908 ouvintes, o SVD para 1.015 e a popularidade para 968. No teste de 07/12, o campeão acertou para 2.134 dos 25.733 ouvintes elegíveis (8,29%). A ampliação também muda quais ouvintes entram na avaliação e quais são seus três favoritos. A comparação pareada abaixo mantém os trios fixos para isolar o efeito dos candidatos. [Resultado diário com o catálogo integral](resultados/treino-integral-2026-12-07.json)
+
+O catálogo conserva cada MBID inclusive quando o treino e o arquivo de nomes não fornecem uma grafia individual. Nessa rodada, 51.744 artistas aparecem pelo identificador na busca e nas recomendações. Um exemplo pesquisável pelo nome é Aishah, que teve um ouvinte e ocupou a posição 200.000 na ordenação por público.
+
+## Comparação pareada do cosseno com o catálogo completo
 
 No teste de 07/12, os três catálogos receberam os mesmos trios dos 22.628 ouvintes do experimento diário. A avaliação exclui os artistas que cada pessoa já conhecia. Cada par ouvinte–artista conta uma vez. Para calcular o cosseno, o índice recupera quem ouviu cada artista do trio e conta quais outros artistas essas pessoas ouviram. Com os 2.000 artistas originais, as cinco indicações coincidiram com a referência para cada ouvinte.
 

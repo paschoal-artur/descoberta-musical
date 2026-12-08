@@ -1,4 +1,5 @@
 """API do recomendador e distribuição da interface React no mesmo endereço."""
+from heapq import nsmallest
 import hashlib
 import json
 import logging
@@ -45,6 +46,8 @@ class SaudeResposta(BaseModel):
     dia_teste: str | None = None
     vagas_trio: int
     identidade_artista: str
+    criterio_catalogo: str
+    calculo_afinidade: str
 
 
 class ArtistaItem(BaseModel):
@@ -170,6 +173,9 @@ def criar_app(
         selecao = estado["selecao"]
         return {
             "estado": "pronto",
+            "criterio_catalogo": estado["modelo"].get("criterio_catalogo", "recorte_historico"),
+            "calculo_afinidade": ("popularidade" if estado["modelo"]["metodo"] == "popularidade" else
+                                 "sob_demanda" if "indice" in estado["modelo"] else "precalculado"),
             "identidade_artista": estado["modelo"].get("identidade_artista", "nome"),
             "vagas_trio": vagas_publicadas(estado["modelo"]),
             "metodo": estado["modelo"]["metodo"],
@@ -185,13 +191,17 @@ def criar_app(
         estado = sincronizar_modelo(app)
         termos = busca_normalizada(q).split()
         busca = estado["busca"]
-        if termos:
-            consulta = " ".join(termos)
-            indices = [i for i, nome in enumerate(busca) if all(termo in nome for termo in termos)]
-            indices.sort(key=lambda i: (busca[i] != consulta, not busca[i].startswith(consulta), consulta not in busca[i], i))
-        else:
-            indices = list(range(len(busca)))
         modelo = estado["modelo"]
+        consulta = " ".join(termos)
+        exato = estado["por_id"].get(consulta)
+        if exato is not None and modelo["ids"][exato] == consulta and modelo.get("identidade_artista") == "mbid":
+            indices = [exato]
+        elif termos:
+            candidatos = (i for i, nome in enumerate(busca) if termos[0] in nome and all(t in nome for t in termos[1:]))
+            indices = nsmallest(limite, candidatos, key=lambda i: (busca[i] != consulta, not busca[i].startswith(consulta),
+                                                                   consulta not in busca[i], i))
+        else:
+            indices = range(min(limite, len(busca)))
         return [{"id": modelo["ids"][i], "nome": modelo["nomes"][i]} for i in indices[:limite]]
 
     @app.post(

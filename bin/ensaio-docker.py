@@ -93,6 +93,8 @@ def conferir_campeao(dia, treino):
     if (saude["versao"] != p["sha256"][:12] or saude["dia_teste"] != str(dia) or
             saude["origem"] != "diario" or saude["identidade_artista"] != "mbid" or saude["metodo"] != p["campeao"]):
         raise RuntimeError("A API está servindo outra publicação.")
+    if saude["artistas"] != int(p["catalogo"]) or saude["criterio_catalogo"] != "todos_do_treino" or saude["calculo_afinidade"] != "sob_demanda":
+        raise RuntimeError("Catálogo ou cálculo servido diverge do campeonato com todos os artistas do treino.")
     return saude["versao"]
 
 

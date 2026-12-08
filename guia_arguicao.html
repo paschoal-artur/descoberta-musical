@@ -953,7 +953,7 @@
           <div class="kpi-sub">29/11 a 02/12/2026 · 41.243 ouvintes</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Catálogo Fechado</div>
+          <div class="kpi-label">Catálogo histórico de 04/12</div>
           <div class="kpi-value">2.000</div>
           <div class="kpi-sub">46,49% das escutas · mín. 99 ouvintes</div>
         </div>
@@ -1414,7 +1414,7 @@
         <div class="card">
           <h3>Estado em Memória no Serviço Online</h3>
           <ul>
-            <li><strong><code>app.state.modelo</code>:</strong> carregado no <code>lifespan</code> após conferir SHA-256. Guarda <code>ids</code> (2.000 strings), <code>nomes</code> (2.000 strings), <code>publico</code> (<code>int32[2000]</code>), <code>comum</code> (<code>int32[2000,2000]</code>, ~16 MB) e <code>similaridade</code> recalculada em RAM (<code>float32[2000,2000]</code>, ~16 MB).</li>
+            <li>O serviço verifica o SHA-256 e carrega o campeão em <code>app.state.ativo</code>. O cosseno diário usa todos os MBIDs da janela de treino, guarda a presença esparsa em duas orientações e calcula três linhas de afinidade por consulta. <code>GET /saude</code> informa a quantidade de artistas e o modo de cálculo.</li>
             <li><strong>Índices auxiliares:</strong> <code>app.state.por_id</code> (dict O(1) para validação de 3 sementes) e <code>app.state.busca</code> (lista de nomes em NFKD pré-computados no startup).</li>
             <li><strong>Fallback de resultados:</strong> <code>GET /experimento</code> lê <code>resultados/</code> e faz fallback para <code>resultados-base/</code> caso o volume ainda esteja vazio; só expõe <code>teste.json</code> se o <code>sha256</code> bater com o modelo em memória.</li>
           </ul>
@@ -1462,9 +1462,9 @@
               <td>Requer configuração prévia interativa via <code>bin/airflow-local alertas configurar</code> no volume privado do Airflow.</td>
             </tr>
             <tr>
-              <td>Escalabilidade da matriz densa <code>K × K</code></td>
-              <td>Para <code>K=2.000</code>, <code>32 MB</code> em RAM e <code>3,1 MB</code> em disco garantem inferência em sub-milissegundo no NumPy.</td>
-              <td>Crescimento quadrático <code>O(K²)</code>: para <code>K=200.000</code>, a matriz densa exigiria ~160 GB em <code>float32</code>, inviabilizando o desenho atual sem ANN/HNSW.</td>
+              <td>Memória do catálogo diário</td>
+              <td>No treino da rodada de 07/12, os índices esparsos e as normas do cosseno ocuparam 40,15 MB para 212.454 artistas.</td>
+              <td>Cada consulta materializa três linhas de afinidade. Nessa janela, elas ocupam 2,55 MB. A memória total também inclui o público em comum temporário e os nomes.</td>
             </tr>
           </tbody>
         </table>
@@ -1607,11 +1607,11 @@
             <dt>(1) O que faz</dt>
             <dd>Álgebra matricial densa (NumPy), matrizes esparsas CSR (SciPy) e decomposição SVD truncada/normalização L2 (scikit-learn).</dd>
             <dt>(2) Papel no repositório</dt>
-            <dd>Constrói <code>presenca</code> esparsa (41.243 × 2.000), computa coocorrência <code>presenca.T @ presenca</code>, treina SVD-32 e executa o ranking online com <code>argsort(kind="stable")</code>.</dd>
+            <dd>A janela diária gera a matriz esparsa ouvinte × artista. No cosseno, cada pedido multiplica as três linhas escolhidas pelo índice de presença. No SVD, compara os três vetores escolhidos aos vetores dos candidatos.</dd>
             <dt>(3) Por que foi escolhido vs. alternativas</dt>
             <dd>Frente a PyTorch/Implicit/LightFM, elimina dependências pesadas (CUDA/C++ extras), evita dependências de treino no container de serviço e atende ~1ms por inferência.</dd>
             <dt>(4) Limitações conhecidas</dt>
-            <dd>Fatoração SVD tem pequena variação numérica entre ambientes BLAS; abordagem densa em RAM limita crescimento de catálogo muito além de 2.000 artistas.</dd>
+            <dd>A fatoração SVD pode variar numericamente entre ambientes BLAS. O custo de cada consulta cresce com os artistas da janela e, no cosseno, com as escutas dos públicos associados ao trio.</dd>
           </dl>
         </article>
 
@@ -1662,7 +1662,7 @@
             <dt>(3) Por que foi escolhido vs. alternativas</dt>
             <dd>Frente ao Flask, entrega validação declarativa de contratos I/O, gerenciamento seguro de startup via <code>lifespan</code> e documentação interativa pronta para demonstração em banca.</dd>
             <dt>(4) Limitações conhecidas</dt>
-            <dd><code>uvicorn</code> roda com worker único padrão no CMD e rotas síncronas (<code>def</code>) rodam em threadpool; busca em <code>/artistas</code> faz varredura linear <code>O(K)</code> (trivial para K=2000).</dd>
+            <dd><code>uvicorn</code> roda com worker único padrão no CMD e rotas síncronas (<code>def</code>) rodam em threadpool; busca em <code>/artistas</code> faz varredura linear <code>O(K)</code> para buscar por nome.</dd>
           </dl>
         </article>
 
@@ -1825,7 +1825,7 @@
           '  subgraph DOCKER["Docker Compose (descoberta-musical)"]',
           '    subgraph SVC["Container servico (python:3.12-slim)"]',
           '      API["FastAPI + StaticFiles React dist"]',
-          '      RAM["app.state: modelo 2000x2000 em RAM"]',
+          '      RAM["Modelo diario: indice esparso ou vetores"]',
           "    end",
           '    subgraph AF["Container airflow (3 venvs Python)"]',
           '      V1[".venv: Airflow 3.4 + DuckDB 2.0"]',
@@ -1878,7 +1878,7 @@
           "  participant U as Navegador (React 19)",
           "  participant F as FastAPI (app.py)",
           "  participant R as Nucleo (recomendador.py)",
-          "  Note over F,R: Boot lifespan: le selecao.json, valida SHA-256 do .joblib e recompoe matriz 2000x2000",
+          "  Note over F,R: Boot: valida SHA-256 e carrega a publicacao disponivel",
           "  U->>F: GET /artistas?q=bjork (debounce 120ms + AbortController)",
           "  F->>R: busca_normalizada(q) via NFKD",
           "  F-->>U: Top opcoes {id, nome}",
@@ -2150,7 +2150,7 @@
           question: "Como a camada de serviço (FastAPI + React) garante consistência de contrato, baixa latência percebida na busca e ausência de inconsistência entre modelo servido e resultados exibidos?",
           thesis: "A API blinda fronteiras com validação Pydantic v2 estrita, normalização idêntica à do banco e verificação de SHA-256 em <code>/experimento</code>; o frontend evita race conditions com debounce + <code>AbortController</code> e elimina CORS rodando na mesma origem.",
           evidence: "Em <code>src/servico/app.py</code>, <code>Escolhas</code> usa <code>ConfigDict(extra='forbid')</code> e <code>min_length=max_length=3</code>, normaliza com <code>normalizar_id()</code> (NFC + lower), retorna 422 para duplicatas/desconhecidos e só inclui <code>teste</code> em <code>/experimento</code> se <code>dados.get('sha256') == app.state.selecao['sha256']</code>. Em <code>frontend/src/main.tsx</code>, o campo de busca usa debounce de 120ms, <code>AbortController</code> por tecla e navegação ARIA completa, sendo empacotado em <code>frontend/dist</code> e servido via <code>StaticFiles</code>.",
-          limit: "A busca em <code>/artistas</code> itera linearmente sobre os 2.000 nomes normalizados (<code>O(K)</code>), o que é instantâneo para K=2000 mas exigiria índice invertido/trie ou FTS para catálogos de milhões de artistas."
+          limit: "A busca textual percorre os nomes normalizados do catálogo diário e mantém apenas as melhores correspondências solicitadas. A busca por MBID exato usa um dicionário."
         }
       ];
 

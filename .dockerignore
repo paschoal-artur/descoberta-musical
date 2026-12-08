@@ -4,6 +4,7 @@
 !config/*.txt
 !bin/
 !bin/airflow-local
+!bin/ensaio-docker.py
 !dags/
 !dags/*.py
 !src/

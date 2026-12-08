@@ -18,7 +18,7 @@ from sklearn.preprocessing import normalize
 
 from src.dados.banco_treino import arquivos_da_particao
 from src.dados.lotes import salvar_json, trava
-from src.modelos.recomendador import compactar_modelo, preparar_modelo, ranking
+from src.modelos.recomendador import CossenoPorTrio, compactar_modelo, preparar_modelo, ranking
 
 RAIZ = Path(__file__).resolve().parents[2]
 DADOS = RAIZ / "dados/processados"
@@ -48,12 +48,13 @@ def banco_aprovado(dia):
     return pasta / ref["banco"]
 
 
-def ler_treino(db, corte=None, *, usar_mbids=False):
+def ler_treino(db, corte=None, *, usar_mbids=False, catalogo_completo=False):
     perfis = "perfil_ouvinte_mbid" if usar_mbids else "perfil_ouvinte_artista"
+    recorte = "" if catalogo_completo else "having count(*) >= 5 order by publico desc, artista limit ?"
     db.execute(f"""create or replace temp table catalogo as
         select (row_number() over(order by publico desc, artista) - 1)::integer as indice, *
         from (select artista, count(*) as publico from {perfis}
-              group by artista having count(*) >= 5 order by publico desc, artista limit ?)""", [CATALOGO])
+              group by artista {recorte})""", [] if catalogo_completo else [CATALOGO])
     catalogo = db.execute("select artista, publico from catalogo order by indice").fetchall()
     if len(catalogo) < 8:
         raise ValueError("O catálogo precisa comportar três escolhas e cinco recomendações.")
@@ -76,11 +77,18 @@ def ler_treino(db, corte=None, *, usar_mbids=False):
     usuarios, linhas = np.unique(dados["ouvinte"], return_inverse=True)
     contagens = csr_matrix((dados["total_escutas"], (linhas, dados["indice"])),
                            shape=(len(usuarios), len(ids)))
-    presenca = contagens.astype(np.int32)
-    presenca.data[:] = 1
-    comum = (presenca.T @ presenca).toarray()
-    base = dict(ids=ids, nomes=[nomes.get(n, n) for n in ids], publico=np.diag(comum).copy(),
-                comum=comum, corte_utc=str(corte or VALIDACAO))
+    if catalogo_completo:
+        indice = CossenoPorTrio(contagens)
+        presenca = indice.por_ouvinte
+        base = dict(ids=ids, nomes=[nomes.get(n, n) for n in ids],
+                    publico=np.asarray([n for _, n in catalogo], dtype=np.int32),
+                    indice=indice, corte_utc=str(corte or VALIDACAO), criterio_catalogo="todos_do_treino")
+    else:
+        presenca = contagens.astype(np.int32)
+        presenca.data[:] = 1
+        comum = (presenca.T @ presenca).toarray()
+        base = dict(ids=ids, nomes=[nomes.get(n, n) for n in ids], publico=np.diag(comum).copy(),
+                    comum=comum, corte_utc=str(corte or VALIDACAO))
     if usar_mbids:
         base["identidade_artista"] = "mbid"
         base["nomes_sha256"] = sha256(NOMES_MBID)
@@ -96,7 +104,10 @@ def ajustar(base, presenca, metodo):
         svd = TruncatedSVD(n_components=dimensoes, n_iter=7, random_state=42)
         svd.fit(presenca.astype(np.float32))
         vetores = normalize(svd.components_.T * svd.singular_values_)
-        model["similaridade"] = np.maximum(vetores @ vetores.T, 0)
+        if "indice" in base:
+            model["vetores"] = np.ascontiguousarray(vetores)
+        else:
+            model["similaridade"] = np.maximum(vetores @ vetores.T, 0)
     return model
 
 
