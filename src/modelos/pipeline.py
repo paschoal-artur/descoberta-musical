@@ -15,6 +15,7 @@ from scipy.sparse import csr_matrix
 from sklearn.decomposition import TruncatedSVD
 from sklearn.preprocessing import normalize
 
+from src.dados.banco_treino import arquivos_da_particao
 from src.dados.lotes import salvar_json, trava
 from src.modelos.recomendador import compactar_modelo, preparar_modelo, ranking
 
@@ -45,14 +46,7 @@ def banco_aprovado(dia):
     return pasta / ref["banco"]
 
 
-def arquivos_da_particao(pasta, fim):
-    m = json.loads((pasta / "manifesto.json").read_text())
-    if m["fim_exclusivo"] != str(fim) or not m["lotes"]:
-        raise ValueError("Manifesto inválido para o período solicitado")
-    return [str(pasta / f"{x['lote']}.parquet") for x in m["lotes"]]
-
-
-def ler_treino(db):
+def ler_treino(db, corte=None):
     db.execute("""create temp table catalogo as
         select (row_number() over(order by publico desc, artista) - 1)::integer as indice, *
         from (select artista, count(*) as publico from perfil_ouvinte_artista
@@ -77,7 +71,7 @@ def ler_treino(db):
     presenca.data[:] = 1
     comum = (presenca.T @ presenca).toarray()
     base = dict(ids=ids, nomes=[nomes.get(n, n) for n in ids], publico=np.diag(comum).copy(),
-                comum=comum, corte_utc=str(VALIDACAO))
+                comum=comum, corte_utc=str(corte or VALIDACAO))
     return base, usuarios, contagens, presenca
 
 
@@ -94,12 +88,21 @@ def ajustar(base, presenca, metodo):
     return model
 
 
-def montar_avaliacao(db, dia, base, usuarios, contagens):
+def montar_avaliacao(db, dia, base, usuarios, contagens, *, hora_previsao=None):
     pasta = DADOS / "diario" / str(dia)
     arquivos = arquivos_da_particao(pasta, dia + timedelta(days=1))
-    eventos = db.execute("""select distinct e.ouvinte, coalesce(c.indice,-1) as artista
+    fim = dia + timedelta(days=1)
+    inicio = dia
+    filtro = ""
+    prazos = []
+    if hora_previsao is not None:
+        inicio = datetime.combine(dia, hora_previsao)
+        filtro = "and e.publicado_utc < ? and e.recebido_utc < ?"
+        prazo = datetime.combine(fim, hora_previsao)
+        prazos = [prazo, prazo]
+    eventos = db.execute(f"""select distinct e.ouvinte, coalesce(c.indice,-1) as artista
                        from read_parquet(?) e left join catalogo c on lower(nfc_normalize(trim(e.artista)))=c.artista
-                       where e.ouvido_utc>=? and e.ouvido_utc<?""", [arquivos, dia, dia + timedelta(days=1)]).fetchnumpy()
+                       where e.ouvido_utc>=? and e.ouvido_utc<? {filtro}""", [arquivos, inicio, fim, *prazos]).fetchnumpy()
     futuro = {}
     for ouvinte, artista in zip(eventos["ouvinte"], eventos["artista"]):
         vistos = futuro.setdefault(int(ouvinte), set())
@@ -190,23 +193,23 @@ def relatorio_compativel(referencia, atual, tolerancia_svd=1e-3):
     return True
 
 
+def abrir_experimento(nome, pasta_artefatos="artefatos"):
+    rastreio = MODELOS / "mlflow"
+    with trava(rastreio):
+        uri = os.environ.get("MLFLOW_TRACKING_URI")
+        mlflow.set_tracking_uri(uri or "sqlite:///" + str(rastreio / "experimentos.db"))
+        if not mlflow.get_experiment_by_name(nome):
+            local = None if uri else (rastreio / pasta_artefatos).as_uri()
+            mlflow.create_experiment(nome, artifact_location=local)
+        return mlflow.set_experiment(nome).experiment_id
+
+
 def executar(fase):
     dia = VALIDACAO if fase == "validar" else TESTE
     banco = banco_aprovado(dia)
     RESULTADOS.mkdir(exist_ok=True)
     with trava(MODELOS), duckdb.connect(str(banco), read_only=True, config={"threads": "2", "memory_limit": "512MB"}) as db:
-        tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
-        rastreio = MODELOS / "mlflow"
-        if tracking_uri:
-            mlflow.set_tracking_uri(tracking_uri)
-            if not mlflow.get_experiment_by_name("Descoberta musical"):
-                mlflow.create_experiment("Descoberta musical")
-        else:
-            rastreio.mkdir(exist_ok=True)
-            mlflow.set_tracking_uri("sqlite:///" + str(rastreio / "experimentos.db"))
-            if not mlflow.get_experiment_by_name("Descoberta musical"):
-                mlflow.create_experiment("Descoberta musical", artifact_location=(rastreio / "artefatos").as_uri())
-        experimento = mlflow.set_experiment("Descoberta musical").experiment_id
+        experimento = abrir_experimento("Descoberta musical")
         base, usuarios, contagens, presenca = ler_treino(db)
         perfis = montar_avaliacao(db, dia, base, usuarios, contagens)
         selecao = MODELOS / "selecao.json"

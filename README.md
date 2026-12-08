@@ -38,6 +38,8 @@ flowchart TD
     M --> S["FastAPI confere SHA-256 e carrega o binário"]
     S --> R["React exibe 5 recomendações explicadas"]
     T --> H["Resultados exibidos na aba Experimento"]
+    E --> J["treino_diario · compara os três métodos na validação"]
+    J --> K["Testa o campeão no dia seguinte e registra no MLflow Diário"]
 ```
 
 ## Resultados observados
@@ -53,7 +55,15 @@ O treino abrange **29/11 a 02/12/2026** (`6.225.708` escutas deduplicadas de `41
 
 Na validação, a similaridade de cosseno superou a popularidade em `1.393` ouvintes (`+7,55` pontos percentuais de Hit Rate@5) e foi congelada com SHA-256 `3db7148c98d4780e9cdcba7ca405f0ceb3e57a5123b0bcd765d4faf35edd8903`. No teste independente de **04/12/2026**, exatamente o mesmo binário obteve **15,05%** de Hit Rate@5 sobre **19.837** ouvintes.
 
+Em 03/12, **12.612 dos 18.458** ouvintes escutaram pelo menos um artista do catálogo que ainda não aparecia em seu histórico. Para os outros 5.846, nenhuma lista de cinco artistas elegíveis poderia acertar naquele dia. Os mesmos 2.682 acertos correspondem a 21,27% entre quem tinha uma descoberta possível. A comparação oficial inclui todos os 18.458 ouvintes.
+
 [Validação (03/12)](resultados/validacao.json) · [Teste final (04/12)](resultados/teste.json) · [Análise exploratória](notebooks/analise_exploratoria.ipynb) · [Critérios e plano do trabalho](docs/Plano-de-execucao.md)
+
+## Campeão de cada dia
+
+A DAG `treino_diario` roda às **06h de Fortaleza**, espera as partições aprovadas e recupera dias pendentes desde a rodada de 05/12. No MLflow, abra **Descoberta musical · Diário**. Cada execução principal mostra a data do teste e o método vencedor. Expanda a linha para comparar popularidade, cosseno e SVD na validação. A execução principal contém o teste do vencedor, o arquivo do modelo, os hashes dos manifestos e o relatório do dbt. O experimento **Descoberta musical** e a API usam a versão oficial da apresentação.
+
+Na rodada de 08/12, o treino usa o histórico de 29/11 a 05/12, a validação escolhe o campeão em 06/12 e o teste avalia o arquivo escolhido em 07/12. O treino aceita escutas ouvidas e recebidas antes do início da validação e lotes publicados até o horário da previsão (limite exclusivo de 09h UTC). Na rotina diária, validação e teste contam as escutas entre 09h UTC e a meia-noite, disponíveis antes das 09h UTC seguintes. Assim é possível simular o que já havia sido publicado no instante de cada decisão. O experimento oficial usa o dia inteiro para avaliação.
 
 ## Histórico das coletas
 
@@ -63,11 +73,11 @@ O [histórico diário de entrada das escutas](resultados/historico-coleta.md) mo
 
 | Diretório / Arquivo | Conteúdo |
 |---|---|
-| `dags/`, `bin/`, `config/` | DAG do Airflow, script de inicialização local, dependências e manifesto fixo dos lotes de validação (`config/lotes-validacao.json`). |
+| `dags/`, `bin/`, `config/` | DAGs de coleta e treino diário, script de inicialização local, dependências e manifesto fixo dos lotes de validação (`config/lotes-validacao.json`). |
 | `src/dados/`, `dbt/` | Módulo de Pipeline de Dados: download retomável com SHA-256, partições Parquet, modelos SQL do dbt e 16 testes de qualidade no DuckDB. |
 | `notebooks/` | Análise Exploratória de Dados (`analise_exploratoria.ipynb`) com justificativa quantitativa do corte temporal, normalização e catálogo. |
 | `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação dos 3 candidatos, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
 | `src/servico/`, `frontend/` | Módulo de Serviço: API FastAPI com verificação de integridade do binário e interface web em React + TypeScript + Vite. |
-| `resultados/`, `tests/`, `docs/` | Resultados verificados, suíte automatizada (`16` testes `unittest`) e documentação técnica para reprodução e arguição. |
+| `resultados/`, `tests/`, `docs/` | Resultados verificados, testes automatizados e documentação técnica para reprodução e arguição. |
 
 [Guia de coleta e dbt](docs/Coleta-local.md) · [Hospedagem e comandos](docs/Hospedagem.md) · [Roteiro de verificação e apresentação](docs/Roteiro-de-validacao.md) · [Demonstração de falha do dbt](docs/Demonstrar-falha.md) · [Especificação da disciplina](docs/TrabalhoFinal.pdf)

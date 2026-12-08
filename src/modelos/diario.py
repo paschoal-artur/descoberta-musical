@@ -1,0 +1,114 @@
+"""Treino expansivo com seleção na validação e teste posterior do binário vencedor."""
+import argparse
+import hashlib
+import json
+import tempfile
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+import duckdb
+import joblib
+import mlflow
+
+from src.dados.banco_treino import arquivos_da_particao, construir_banco
+from src.dados.lotes import trava
+from src.modelos import pipeline as p
+from src.modelos.recomendador import compactar_modelo, preparar_modelo
+
+EXPERIMENTO = "Descoberta musical · Diário"
+DIA = timedelta(days=1)
+HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
+PROTOCOLO = "1"
+
+
+def fontes(teste):
+    validacao = teste - DIA
+    historico = p.DADOS / f"de-{p.INICIO}-ate-{p.TESTE}-exclusivo"
+    arquivos = arquivos_da_particao(historico, p.TESTE)
+    pastas = [historico]
+    dia = min(validacao, p.TESTE)
+    while dia <= teste:
+        pasta = p.DADOS / "diario" / str(dia)
+        if not p.banco_aprovado(dia).is_file():
+            raise FileNotFoundError(f"Falta a base aprovada de {dia}")
+        particao = arquivos_da_particao(pasta, dia + DIA)
+        if dia < validacao:
+            arquivos.extend(particao)
+        pastas.append(pasta)
+        dia += DIA
+    manifestos = {str(pasta.relative_to(p.DADOS)): p.sha256(pasta / "manifesto.json") for pasta in pastas}
+    return arquivos, manifestos
+
+
+def comparar(db, pasta, validacao, teste):
+    base, usuarios, contagens, presenca = p.ler_treino(db, corte=validacao)
+    perfis = p.montar_avaliacao(db, validacao, base, usuarios, contagens, hora_previsao=HORA)
+    resultados = {}
+    melhor = None
+    binario = pasta / "campeao.joblib"
+    for metodo in p.METODOS:
+        modelo = p.ajustar(base, presenca, metodo)
+        metricas = p.avaliar(modelo, perfis)
+        with mlflow.start_run(run_name=f"{validacao} · {metodo}", nested=True,
+                              tags={"etapa": "validacao", "data_teste": str(teste)}):
+            mlflow.log_params(dict(metodo=metodo, validacao=str(validacao), fim_treino_exclusivo=str(validacao),
+                                   catalogo=len(base["ids"]), sementes=3, sugestoes=5,
+                                   dimensoes_svd=p.DIMENSOES if metodo == "svd" else 0))
+            mlflow.log_metrics(metricas)
+        resultados[metodo] = metricas
+        # Em caso de empate, conserva o primeiro método na ordem do experimento oficial.
+        if melhor is None or metricas["acertos"] > resultados[melhor]["acertos"]:
+            melhor = metodo
+            joblib.dump(compactar_modelo(modelo), binario, compress=3)
+        del modelo
+    del perfis
+    modelo = preparar_modelo(joblib.load(binario))
+    teste_perfis = p.montar_avaliacao(db, teste, base, usuarios, contagens, hora_previsao=HORA)
+    metricas_teste = p.avaliar(modelo, teste_perfis)
+    mlflow.log_params({"campeao": melhor, "sha256": p.sha256(binario)})
+    mlflow.log_metric("validacao_hit_rate_5", resultados[melhor]["hit_rate_5"])
+    mlflow.log_metrics({f"teste_{k}": v for k, v in metricas_teste.items()})
+    mlflow.log_dict({"validacao": resultados, "campeao": melhor, "teste": metricas_teste}, "comparacao.json")
+    mlflow.log_artifact(str(binario), artifact_path="modelo")
+    mlflow.set_tag("mlflow.runName", f"{teste} · {melhor}")
+    print(f"Teste {teste}: campeão {melhor}, Hit Rate@5 {metricas_teste['hit_rate_5']:.2%}", flush=True)
+
+
+def executar(teste, rodada=None):
+    if teste < p.TESTE:
+        raise ValueError(f"O primeiro dia de teste diário é {p.TESTE}")
+    validacao = teste - DIA
+    arquivos, manifestos = fontes(teste)
+    assinatura = hashlib.sha256(json.dumps(manifestos, sort_keys=True).encode()).hexdigest()
+    pasta = p.MODELOS / "mlflow" / "diario" / str(teste)
+    with trava(pasta):
+        experimento = p.abrir_experimento(EXPERIMENTO, "artefatos-diarios")
+        tags = dict(etapa="campeonato", data_teste=str(teste), dados_sha256=assinatura, protocolo=PROTOCOLO)
+        filtro = " and ".join(f"tags.{k} = '{v}'" for k, v in tags.items())
+        anteriores = mlflow.MlflowClient().search_runs([experimento], filtro + " and attributes.status = 'FINISHED'")
+        if anteriores:
+            print(f"Campeão de {teste} já registrado: {anteriores[0].info.run_id}", flush=True)
+            return anteriores[0].info.run_id
+        if rodada:
+            tags["execucao_airflow"] = rodada
+        with mlflow.start_run(run_name=f"{teste} · em avaliação", tags=tags) as run, tempfile.TemporaryDirectory(dir=pasta) as tmp:
+            area = Path(tmp)
+            mlflow.log_params(dict(inicio_treino=str(p.INICIO), fim_treino_exclusivo=str(validacao),
+                                   validacao=str(validacao), teste=str(teste), hora_previsao_utc=str(HORA)))
+            mlflow.log_dict(manifestos, "manifestos.json")
+            banco = construir_banco(area, p.DADOS / "diario" / str(validacao), arquivos,
+                                    inicio_treino_utc=str(p.INICIO), inicio_validacao_utc=str(validacao),
+                                    limite_publicacao_treino_utc=str(datetime.combine(validacao, HORA)))
+            mlflow.log_artifact(str(area / "target/run_results.json"), artifact_path="dbt")
+            with duckdb.connect(str(banco), read_only=True, config={"threads": "2", "memory_limit": "512MB"}) as db:
+                mlflow.log_metric("escutas_treino", db.execute("select count(*) from escutas_treino").fetchone()[0])
+                comparar(db, area, validacao, teste)
+            return run.info.run_id
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("teste", type=date.fromisoformat)
+    parser.add_argument("--rodada")
+    args = parser.parse_args()
+    executar(args.teste, args.rodada)

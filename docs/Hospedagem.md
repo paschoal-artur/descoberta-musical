@@ -32,6 +32,8 @@ A DAG `coleta_listenbrainz` está configurada com `catchup=True` a partir de `20
 - `2026-12-04`: coleta até `03/12`, executa o `dbt build` e reproduz a validação de `03/12`.
 - `2026-12-05`: coleta `04/12`, executa o `dbt build` e avalia o modelo congelado no teste final de `04/12`.
 
+A coleta continua diariamente. A DAG `treino_diario` recupera as datas a partir de 05/12 e publica um campeão por dia no experimento **Descoberta musical · Diário**. Os serviços precisam estar em execução para o disparo às 06h de Fortaleza. Com os volumes preservados, o Airflow recupera as datas pendentes ao reiniciar.
+
 Para disparar manualmente uma execução para um dia específico dentro da janela:
 
 ```sh

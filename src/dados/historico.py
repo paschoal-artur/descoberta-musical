@@ -76,7 +76,7 @@ def relatorio(raiz, hoje):
     conferidos, publicacoes = registros_dos_logs(raiz)
     dias, detalhes, execucoes = [], [], []
     dia = date(2026, 12, 3)
-    while dia < min(hoje, date(2026, 12, 10)):
+    while dia < hoje:
         chave = dia.isoformat()
         dia += timedelta(days=1)
         pasta = dados / "processados/dbt" / chave

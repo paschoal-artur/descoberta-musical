@@ -13,7 +13,6 @@ from lotes import BRUTOS, RAIZ, baixar, baixar_periodo, salvar_json, trava
 
 INICIO = date(2026, 11, 29)
 TESTE = date(2026, 12, 4)
-FIM_AGENDA = date(2026, 12, 10)
 PROCESSADOS = RAIZ / "dados/processados"
 FIXOS = RAIZ / "config/lotes-validacao.json"
 VERSAO = 2
@@ -165,8 +164,8 @@ if __name__ == "__main__":
     parser.add_argument("etapa", choices=["baixar", "organizar", "organizar-dia"])
     parser.add_argument("--fim-exclusivo", type=date.fromisoformat, default=TESTE)
     args = parser.parse_args()
-    if not INICIO < args.fim_exclusivo <= min(datetime.now(timezone.utc).date(), FIM_AGENDA):
-        parser.error("O fim deve respeitar o encerramento do dia em UTC e a janela do estudo")
+    if not INICIO < args.fim_exclusivo <= datetime.now(timezone.utc).date():
+        parser.error("O fim deve respeitar o início da série e o encerramento do dia em UTC")
     if args.etapa == "baixar":
         baixar_e_conferir(args.fim_exclusivo)
     elif args.etapa == "organizar-dia":

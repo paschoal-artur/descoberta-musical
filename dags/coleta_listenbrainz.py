@@ -29,7 +29,6 @@ def reenviar_pendencias(contexto):
 
 @dag(dag_id="coleta_listenbrainz", schedule=CronTriggerTimetable("0 9 * * *", timezone="UTC"),
      start_date=pendulum.datetime(2026, 12, 4, 9, tz="UTC"),
-     end_date=pendulum.datetime(2026, 12, 10, 23, tz="UTC"),
      catchup=True, is_paused_upon_creation=False, max_active_runs=1,
      on_failure_callback=avisar_falha, on_success_callback=reenviar_pendencias,
      tags=["musica", "coleta", "dbt", "modelagem"])
@@ -38,7 +37,7 @@ def coleta_listenbrainz():
     def baixar_lotes():
         contexto = get_current_context()
         instante = contexto.get("data_interval_end") or contexto["dag_run"].run_after
-        limite = min(instante.date(), datetime.now(timezone.utc).date(), date(2026, 12, 10))
+        limite = min(instante.date(), datetime.now(timezone.utc).date())
         fim = contexto["dag_run"].conf.get("fim_exclusivo", limite.isoformat())
         if not date(2026, 12, 4) <= date.fromisoformat(fim) <= limite:
             raise ValueError("Escolha o fim exclusivo de um dia UTC já encerrado da coleta")

@@ -1,14 +1,12 @@
 """Constrói uma versão isolada do banco. Só um build aprovado pode ser publicado."""
 import argparse
 import json
-import os
 import re
-import subprocess
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 from coleta import PROCESSADOS, TESTE, pasta_janela
-from lotes import RAIZ, salvar_json, trava
+from banco_treino import arquivos_da_particao, construir_banco
+from lotes import salvar_json, trava
 
 
 def diretorio(fim, versao):
@@ -22,19 +20,8 @@ def construir(fim, versao):
     pasta.mkdir(parents=True, exist_ok=False)
     dia = fim - timedelta(days=1)
     particao = PROCESSADOS / "diario" / str(dia)
-    manifesto = json.loads((particao / "manifesto.json").read_text())
-    variaveis = {"dia_coleta": str(dia), "escutas_no_manifesto": sum(l["escutas"] for l in manifesto["lotes"])}
     historico = pasta_janela(TESTE)
-    lotes_treino = json.loads((historico / "manifesto.json").read_text())["lotes"]
-    variaveis["arquivos_treino"] = [str(historico / f"{linha['lote']}.parquet") for linha in lotes_treino]
-    variaveis["arquivos_dia"] = [str(particao / f"{linha['lote']}.parquet") for linha in manifesto["lotes"]]
-    projeto = RAIZ / "dbt"
-    ambiente = dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false",
-                    DBT_LOG_PATH=str(pasta / "logs"), DBT_TARGET_PATH=str(pasta / "target"),
-                    BANCO_DBT=str(pasta / "musica.duckdb"))
-    subprocess.run([str(RAIZ / ".venv-dbt/bin/dbt"), "build", "--project-dir", str(projeto),
-                    "--profiles-dir", str(projeto), "--vars", json.dumps(variaveis)],
-                   cwd=pasta, env=ambiente, check=True)
+    construir_banco(pasta, particao, arquivos_da_particao(historico, TESTE))
     salvar_json(pasta / "aprovado.json", {"dia": str(dia), "banco": f"versoes/{versao}/musica.duckdb",
                                          "testes": f"versoes/{versao}/target/run_results.json"})
 

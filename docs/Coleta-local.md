@@ -12,6 +12,8 @@ A DAG `coleta_listenbrainz` processa **um dia UTC encerrado por execução**, co
 
 A tarefa `publicar_tabelas` registra o horário real da publicação e o identificador da rodada. Também atualiza o [histórico por dia e lote](../resultados/historico-coleta.md), inclusive durante a recuperação de dias anteriores.
 
+A segunda DAG, `treino_diario`, espera a publicação da validação e do teste. Ela refaz o treino com o histórico acumulado até a véspera da validação usando os mesmos modelos SQL e testes do dbt. O MLflow registra os três candidatos e o teste do arquivo vencedor em **Descoberta musical · Diário**. Repetir uma rodada concluída com os mesmos manifestos e a mesma versão do protocolo reutiliza o registro. Os cortes horários e um exemplo de datas estão em [Campeão de cada dia](../README.md#campeão-de-cada-dia).
+
 ## Responsabilidade de cada arquivo do dbt
 
 O Airflow define **quando** rodar cada etapa e bloqueia etapas seguintes em caso de falha. O `dbt` recebe a lista de Parquets do manifesto e executa modelos SQL e testes de dados no DuckDB.
