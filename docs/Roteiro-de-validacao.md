@@ -56,6 +56,18 @@ O treinador grava o mesmo binário no MLflow e no volume de modelos compartilhad
 
 4. Na consulta, um exemplo reproduzível é `{"artistas":["Taylor Swift","Slipknot","Travis Scott"]}`. Para testar a busca, digite `scott travis`. Para testar a validação, use `{"artistas":["Taylor Swift","Taylor Swift","Travis Scott"]}`. O top 5 pode mudar quando o campeão diário muda.
 
+## Evidências do ensaio de 08/12/2026 no Docker
+
+| Camada | O que a dupla pode abrir |
+|---|---|
+| Airflow e dbt | A coleta `ensaio__20261208T184113534463` aprovou **21 testes** e publicou a partição de 07/12. Nessa coleta, `avaliar_modelo` aparece como `skipped` porque essa tarefa só reproduz o experimento original de 03 e 04/12. O treino do dia aparece na outra DAG. [Coleta no Airflow](http://127.0.0.1:8781/dags/coleta_listenbrainz/runs/ensaio__20261208T184113534463) |
+| Dados do treino | A janela de 29/11 a 05/12 forneceu **10.030.870 escutas**, das quais **641.959** tinham mais de um ID de artista. Os créditos separados permitem que uma colaboração conte para o histórico de cada artista. |
+| Treino e MLflow | A DAG `treino_diario` concluiu a execução `ensaio__20261208T184223926394`. Na validação de 06/12, o Hit Rate@5 foi **4,82%** para popularidade, **6,68%** para SVD e **9,85%** para cosseno. No teste de 07/12, o cosseno acertou para **2.507 dos 22.628 ouvintes elegíveis (11,08%)**. [Treino no Airflow](http://127.0.0.1:8781/dags/treino_diario/runs/ensaio__20261208T184223926394) · [Execução e artefatos no MLflow](http://127.0.0.1:5056/#/experiments/6/runs/6df4e5128a9c4bcda374f999514b8c27) |
+| Publicação | O SHA-256 do binário baixado do MLflow foi `2b5ab5a6b9a468d689c3ae0a36a3b8a23708969a7db013e10a831ad332fd9ff1`. A API respondeu com a versão `2b5ab5a6b9a4`, origem `diario` e identidade `mbid`. [Saúde da API](http://127.0.0.1:8765/saude) |
+| Consulta ao vivo | Com **Taylor Swift, Slipknot e Travis Scott**, a API retornou **The Weeknd, Future, Drake, Eminem e Arctic Monkeys**, nessa ordem. Uma segunda chamada com Taylor Swift repetida retornou HTTP 422. Na busca, “Travis” e “Travis Scott” aparecem com IDs distintos. [Interface](http://127.0.0.1:8765/) · [Swagger](http://127.0.0.1:8765/docs) |
+
+Os links acima abrem a instalação Docker da dupla. Os identificadores permitem localizar as execuções mesmo quando uma rodada posterior muda a versão ativa da API.
+
 ## Respostas curtas para a arguição
 
 - **Por que três métodos?** Popularidade estabelece a linha de base. Cosseno compara públicos em comum ajustando pelo tamanho de cada público. SVD aprende uma representação de 32 dimensões. Todos recebem a mesma janela de validação.
