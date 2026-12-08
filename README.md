@@ -55,6 +55,10 @@ Na validação, a similaridade de cosseno superou a popularidade em `1.393` ouvi
 
 [Validação (03/12)](resultados/validacao.json) · [Teste final (04/12)](resultados/teste.json) · [Análise exploratória](notebooks/analise_exploratoria.ipynb) · [Critérios e plano do trabalho](docs/Plano-de-execucao.md)
 
+## Histórico das coletas
+
+O [histórico diário de entrada das escutas](resultados/historico-coleta.md) mostra as contagens por lote, a publicação pelo ListenBrainz, a conferência do download e o processamento local. A tarefa de publicação atualiza o histórico. Para regenerá-lo manualmente, execute `.venv/bin/python -m src.dados.historico` na raiz do projeto.
+
 ## Estrutura do repositório
 
 | Diretório / Arquivo | Conteúdo |
@@ -64,6 +68,6 @@ Na validação, a similaridade de cosseno superou a popularidade em `1.393` ouvi
 | `notebooks/` | Análise Exploratória de Dados (`analise_exploratoria.ipynb`) com justificativa quantitativa do corte temporal, normalização e catálogo. |
 | `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação dos 3 candidatos, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
 | `src/servico/`, `frontend/` | Módulo de Serviço: API FastAPI com verificação de integridade do binário e interface web em React + TypeScript + Vite. |
-| `resultados/`, `tests/`, `docs/` | Resultados verificados, suíte automatizada (`15` testes `unittest`) e documentação técnica para reprodução e arguição. |
+| `resultados/`, `tests/`, `docs/` | Resultados verificados, suíte automatizada (`16` testes `unittest`) e documentação técnica para reprodução e arguição. |
 
 [Guia de coleta e dbt](docs/Coleta-local.md) · [Hospedagem e comandos](docs/Hospedagem.md) · [Roteiro de verificação e apresentação](docs/Roteiro-de-validacao.md) · [Demonstração de falha do dbt](docs/Demonstrar-falha.md) · [Especificação da disciplina](docs/TrabalhoFinal.pdf)

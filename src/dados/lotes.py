@@ -122,7 +122,8 @@ def baixar(lote):
             raise ValueError(f"SHA-256 divergente para {codigo}")
         os.replace(temporario, destino)
         dados = dict(lote=codigo, arquivo=nome, url=url, bytes=tamanho, sha256=esperado,
-                     publicado_utc=publicado, mtime_ns_verificado=destino.stat().st_mtime_ns)
+                     publicado_utc=publicado, baixado_em_utc=datetime.now(timezone.utc).isoformat(),
+                     mtime_ns_verificado=destino.stat().st_mtime_ns)
         salvar_json(ficha, dados)
         shutil.rmtree(blocos)
         print(f"Lote {codigo} conferido.", flush=True)

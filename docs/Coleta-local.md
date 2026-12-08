@@ -10,6 +10,8 @@ A DAG `coleta_listenbrainz` processa **um dia UTC encerrado por execução**, co
 | `publicar_tabelas` | Confirma a aprovação dos testes e atualiza a referência atômica do dia. | `dados/processados/dbt/AAAA-MM-DD/atual.json`. |
 | `avaliar_modelo` | Em `03/12`, treina e compara os 3 candidatos e congela o campeão. Em `04/12`, avalia o binário congelado conferindo o SHA-256. Nos demais dias fica em `skipped`. | Métricas em `resultados/`, execuções no MLflow e binário `.joblib` compactado. |
 
+A tarefa `publicar_tabelas` registra o horário real da publicação e o identificador da rodada. Também atualiza o [histórico por dia e lote](../resultados/historico-coleta.md), inclusive durante a recuperação de dias anteriores.
+
 ## Responsabilidade de cada arquivo do dbt
 
 O Airflow define **quando** rodar cada etapa e bloqueia etapas seguintes em caso de falha. O `dbt` recebe a lista de Parquets do manifesto e executa modelos SQL e testes de dados no DuckDB.

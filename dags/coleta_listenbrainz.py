@@ -58,7 +58,10 @@ def coleta_listenbrainz():
 
     @task
     def publicar_tabelas(candidato):
-        executar("transformar.py", "publicar", candidato["fim"], candidato["versao"])
+        executar("transformar.py", "publicar", candidato["fim"], candidato["versao"],
+                 "--execucao", get_current_context()["run_id"])
+        raiz = Path(os.environ["AIRFLOW_HOME"]).parent
+        subprocess.run([sys.executable, "-m", "src.dados.historico"], cwd=raiz, check=True)
         return candidato["fim"]
 
     @task

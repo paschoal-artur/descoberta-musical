@@ -4,7 +4,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from coleta import PROCESSADOS, TESTE, pasta_janela
@@ -39,12 +39,23 @@ def construir(fim, versao):
                                          "testes": f"versoes/{versao}/target/run_results.json"})
 
 
-def publicar(fim, versao):
+def publicar(fim, versao, execucao=None):
     pasta = diretorio(fim, versao)
     aprovado = json.loads((pasta / "aprovado.json").read_text())
     dia = pasta.parent.parent
+    referencia = dia / "atual.json"
     with trava(dia):
-        salvar_json(dia / "atual.json", aprovado)
+        atual = json.loads(referencia.read_text()) if referencia.is_file() else {}
+        if atual.get("banco") != aprovado["banco"] or not atual.get("publicado_local_utc"):
+            aprovado["publicado_local_utc"] = datetime.now(timezone.utc).isoformat()
+            if execucao:
+                aprovado["execucao_airflow"] = execucao
+            salvar_json(referencia, aprovado)
+            atual = aprovado
+        # O recibo sobrevive a uma nova versão; repetir a mesma publicação preserva seu horário.
+        recibo = pasta / "publicacao.json"
+        if not recibo.exists():
+            salvar_json(recibo, atual)
     print("Banco aprovado:", pasta / "musica.duckdb")
 
 
@@ -53,8 +64,9 @@ if __name__ == "__main__":
     parser.add_argument("acao", choices=["construir", "publicar"])
     parser.add_argument("fim_exclusivo", type=date.fromisoformat)
     parser.add_argument("versao")
+    parser.add_argument("--execucao", help="Identificador da execução que publicou o dia")
     args = parser.parse_args()
     if args.acao == "construir":
         construir(args.fim_exclusivo, args.versao)
     else:
-        publicar(args.fim_exclusivo, args.versao)
+        publicar(args.fim_exclusivo, args.versao, args.execucao)
