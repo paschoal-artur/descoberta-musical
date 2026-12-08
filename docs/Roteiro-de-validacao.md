@@ -1,33 +1,66 @@
-# Roteiro de validação e apresentação
+# Como apresentar o Lado B
 
-Checklist de aceitação ponta a ponta do sistema e sequência recomendada para a demonstração oral da disciplina CK0444.
+“Se eu disser três artistas de que gosto, como vocês chegam a cinco sugestões? E como provam que o modelo desta tela é o que vocês treinaram?” Deixe o público escolher um trio no começo e guarde a consulta para o final. O fio da apresentação é acompanhar uma escuta do ListenBrainz até a previsão da API.
 
-## Aceite ponta a ponta
+A proposta abaixo ocupa **12 minutos**, ajustáveis ao tempo da banca. O enunciado pede que o grupo justifique o recorte de dados, compare candidatos, gere o binário campeão e demonstre seu uso pela API. Para a dupla, uma divisão possível é a primeira pessoa conduzir até a publicação do banco e a segunda assumir no treino, com as duas preparadas para explicar o percurso inteiro. [Especificação da disciplina](TrabalhoFinal.pdf)
 
-| Verificação | Ação | Resultado esperado |
+## O que mostrar e o que dizer
+
+| Tempo | Tela | Fala e evidência |
 |---|---|---|
-| Instalação limpa | Na raiz do projeto, executar `docker compose up -d --build` e `docker compose ps`. | Serviços `mlflow`, `airflow` e `servico` saudáveis. Interface e API disponíveis com o binário versionado. |
-| Busca e seleção na UI | Abrir `http://127.0.0.1:8765`, buscar `bjork`, usar `↓` e `Enter` para selecionar **Björk** e adicionar **Radiohead** e **Linkin Park**. | Busca aceita acentos e navegação por teclado; botão **Descobrir artistas** habilita com 3 escolhas distintas. |
-| Recomendações e responsividade | Clicar em **Descobrir artistas**, depois remover um artista e testar em largura móvel. | Retorna **Nirvana**, **Green Day**, **System of a Down**, **Deftones** e **Muse**, cada um com explicação por público em comum. Alterar o trio limpa a lista anterior. |
-| Contrato da API (`/docs`) | Abrir `http://127.0.0.1:8765/docs`. Enviar `{"artistas": ["Radiohead", "Linkin Park", "Björk"]}` em `POST /recomendacoes`; repetir com duplicata (ex.: `["Radiohead", "radiohead", "Björk"]`); consultar `GET /saude`. | HTTP 200 com 5 IDs distintos na primeira chamada; HTTP 422 na segunda. Em `GET /saude`, `versao` = `3db7148c98d4`, `metodo` = `cosseno` e `artistas` = `2000`. |
-| Coleta e dbt | Acompanhar as execuções da DAG `coleta_listenbrainz` no Airflow (`http://127.0.0.1:8780`). | Todas as tarefas (`baixar_lotes` → `avaliar_modelo`) concluem em `success` na validação e no teste; `dbt build` aprova **16 testes** (19 itens no total). |
-| Reprodução e MLflow | Abrir `http://127.0.0.1:8765/#experimento` e `http://127.0.0.1:5055`. | Validação (`03/12`): cosseno acerta para `2.682` de `18.458` ouvintes (`14,53%`). Teste final (`04/12`): cosseno congelado acerta para `2.986` de `19.837` ouvintes (`15,05%`). MLflow exibe as 5 execuções (`validacao-*`, `publicacao-do-campeao`, `teste-cosseno`). |
-| Análise exploratória | Abrir [notebooks/analise_exploratoria.ipynb](../notebooks/analise_exploratoria.ipynb). | Todas as células executadas sobre os dados reais explicam o corte temporal, `17.051` variações unificadas, cobertura de `46,49%` no Top-2.000 e o funil exato de ouvintes. |
-| Falha controlada do dbt | Executar o ensaio descrito em [Demonstrar-falha.md](Demonstrar-falha.md) em cópia isolada. | `treino_respeita_corte` falha e bloqueia `publicar_tabelas` e `avaliar_modelo`, preservando a versão aprovada anterior. |
-| Persistência | Executar `docker compose stop`, `docker compose start` e reabrir os três painéis. | Volumes preservam dados, execuções, senha do Airflow e artefatos do MLflow. |
+| 0:00–1:00 | Lado B, aba **Descobrir** | **Motivação e objetivo.** Uma lista de artistas populares tende a ser igual para todo mundo. Queremos recomendar cinco artistas a partir de três escolhas. Para avaliar, observamos se a pessoa escutou pelo menos um dos cinco pela primeira vez dentro da janela observada. |
+| 1:00–2:00 | Diagrama abaixo | **Arquitetura.** O Airflow coordena duas DAGs. Uma publica dados aprovados. A outra compara candidatos, registra o resultado no MLflow e, se o campeão atende aos critérios, publica o arquivo para a API. O React consulta a FastAPI. |
+| 2:00–4:00 | Notebook, seções 2, 4 e 5 | **EDA e recorte.** No treino do experimento original, as 6.289.767 escutas brutas caíram para 6.225.708 após excluir 62.847 envios tardios e 1.212 duplicatas. Os 2.000 artistas com mais ouvintes distintos cobriam 46,49% das escutas do catálogo por nome. O ouvinte mediano tinha 69 escutas e o máximo era 18.146. Por isso usamos presença por ouvinte e artista na comparação dos públicos. |
+| 4:00–6:30 | Airflow, grafo de **coleta_listenbrainz**, e histórico de coletas | **ETL e qualidade.** Abra uma execução e mostre download, Parquet, dbt/DuckDB e publicação. O manifesto liga um dia aos lotes e aos seus hashes. Separe quando a música foi ouvida, quando a plataforma recebeu o evento e quando o lote ficou disponível. No catálogo diário, uma faixa de Travis Scott com Don Toliver continua sendo uma reprodução e atribui um crédito a cada artista identificado. O banco só é publicado depois dos testes. |
+| 6:30–8:00 | Airflow, **treino_diario**, depois MLflow | **Treino e seleção.** O sensor espera as partições aprovadas. Na rodada de 08/12, o treino cobre 29/11 a 05/12, a validação de 06/12 escolhe entre popularidade, cosseno e SVD e o teste de 07/12 mede o vencedor. Mostre o ID da execução do Airflow na tag `execucao_airflow` do MLflow. |
+| 8:00–9:30 | MLflow, experimento **Descoberta musical · Diário por MBID** | **Rastreabilidade.** Abra as três execuções de validação e o resultado do teste na execução principal. Em `comparacao.json`, mostre a decisão de promoção. Abra também `manifestos.json`, o relatório do dbt e o binário em `modelo/campeao.joblib`. Copie os primeiros 12 caracteres do parâmetro `sha256` para comparar com a API. |
+| 9:30–11:15 | Swagger e interface do **Docker** | **Serviço.** Em `GET /saude`, confira `origem`, `dia_teste`, `metodo` e `versao`. Execute `POST /recomendacoes` com o trio do início. Mostre cinco artistas distintos, a versão na resposta e a conexão de uma sugestão com o trio. Repita um artista na requisição para mostrar a validação HTTP 422. |
+| 11:15–12:00 | Resultado na tela | **Desafios e conclusão.** Explique que “novo” depende da janela observada e que os dados refletem os ouvintes do ListenBrainz. Feche mostrando a sequência de evidências que permite a outra pessoa reproduzir a recomendação. |
 
-Para executar a suíte automatizada completa dentro do contêiner `airflow`:
+Na demonstração, passem do notebook para uma coleta com a frase “Esse recorte que justificamos aqui virou uma regra executada diariamente”. Na passagem para a API, perguntem “Qual desses três modelos está respondendo agora?”. [Notebook executado](../notebooks/analise_exploratoria.ipynb) · [Histórico das coletas](../resultados/historico-coleta.md)
 
-```sh
-docker compose exec airflow /app/.venv-modelos/bin/python -m unittest discover -s tests -v
+```mermaid
+flowchart LR
+    LB[ListenBrainz] --> C[Airflow · coleta]
+    C --> P[Parquet e manifesto]
+    P --> D[dbt e DuckDB]
+    D -->|Testes aprovados| B[Banco publicado]
+    B --> T[Airflow · treino diário]
+    T --> M[MLflow · parâmetros, métricas e binário]
+    T -->|Promoção aprovada| V[Volume de modelos · binário e SHA-256]
+    V --> A[FastAPI]
+    A --> I[React e Swagger]
 ```
 
-Resultado esperado: **15 testes executados com sucesso** (`OK`), cobrindo alertas SMTP, lotes vazios e verificação de SHA-256/cobertura, pipeline de modelagem com isolamento do MLflow e contrato HTTP da API.
+O treinador grava o mesmo binário no MLflow e no volume de modelos compartilhado pelo Compose. A FastAPI verifica o arquivo nesse volume e recarrega a versão publicada. Isso permite demonstrar a ligação entre experimento e serviço comparando os hashes.
 
-## Roteiro para a apresentação oral
+## Ensaio antes da apresentação
 
-1. **Problema e EDA (Módulo 1):** propor a pergunta de descoberta musical e mostrar em [notebooks/analise_exploratoria.ipynb](../notebooks/analise_exploratoria.ipynb) o volume diário, a limpeza/deduplicação (`6.225.708` escutas finais), a ausência de `artist_credit_id` em `25,87%` das escutas e a cobertura de `46,49%` do Top-2.000.
-2. **Orquestração e qualidade (Módulo 1):** abrir o Airflow, detalhar o corte triplo (`ouvido_utc`, `recebido_utc`, `publicado_utc`) que inclui `02/12` sem vazamento futuro e mostrar como os 16 testes do `dbt` bloqueiam publicações inválidas.
-3. **Experimento e binário (Módulo 2):** comparar os três candidatos no MLflow (`6,98%` vs. `14,53%` vs. `9,77%`), explicar o funil de `18.458` ouvintes, mostrar o teste independente de `04/12` (`15,05%` em `19.837` ouvintes) e o SHA-256 `3db7148c98d4...` do binário compactado (`3,1 MB`).
-4. **Serviço e demonstração ao vivo (Módulo 3):** pedir três artistas à turma na interface React, mostrar as cinco recomendações explicadas e repetir a mesma consulta no Swagger (`/docs`).
-5. **Limitações:** discutir o conceito de "novo na janela de 4 dias", a diferença entre excluir todo o histórico offline vs. os 3 artistas escolhidos na API, e o trade-off entre SVD (`k=32`) e cosseno exato.
+1. Na raiz do repositório, reconstrua os serviços com os volumes existentes. `docker compose ps` informa as portas efetivamente publicadas. No computador da dupla, a configuração local usa Airflow em 8781, MLflow em 5056 e aplicação em 8765. As portas padrão do repositório são 8780, 5055 e 8765. Use a aplicação da porta **8765** na apresentação.
+
+   ```sh
+   docker compose build airflow servico
+   docker compose up -d --no-build --wait
+   docker compose ps
+   ```
+
+2. Para reproduzir o exemplo de dezembro, rode o ensaio abaixo. Ele pede ao Airflow que execute primeiro a coleta e depois o treino, aguarda as tarefas, lê o relatório do dbt, baixa o binário do MLflow e confere o hash e a resposta da FastAPI. O comando usa o usuário do contêiner e a credencial interna do Airflow. Se o Docker do computador exigir `sudo`, acrescente-o antes de `docker`.
+
+   ```sh
+   docker compose exec -T airflow .venv-modelos/bin/python -u - 2026-12-07 < bin/ensaio-docker.py
+   ```
+
+   Para mostrar a rodada mais recente, use como argumento o dia de teste já encerrado. As partições de treino e validação precisam estar disponíveis. A DAG agendada pode recuperar as partições pendentes. Uma execução antiga pode ser consultada no MLflow mesmo quando a API já promoveu uma data mais recente. O ensaio acusa essa diferença. Em uma repetição com os mesmos dados e protocolo, o treinador pode reutilizar uma execução anterior do MLflow. Nesse caso, o ID de origem indica qual execução produziu o binário.
+
+3. Registre os dois IDs das DAGs, o ID do MLflow e a versão da API impressos pelo ensaio. Deixe abertas as abas do notebook, da coleta, do treino, do MLflow, de `/docs` e da interface. Durante a fala, use a execução concluída para mostrar os logs e faça a consulta à API ao vivo. Assim o tempo da banca fica disponível para explicar decisões de engenharia.
+
+4. Na consulta, um exemplo reproduzível é `{"artistas":["Taylor Swift","Slipknot","Travis Scott"]}`. Para testar a busca, digite `scott travis`. Para testar a validação, use `{"artistas":["Taylor Swift","Taylor Swift","Travis Scott"]}`. O top 5 pode mudar quando o campeão diário muda.
+
+## Respostas curtas para a arguição
+
+- **Por que três métodos?** Popularidade estabelece a linha de base. Cosseno compara públicos em comum ajustando pelo tamanho de cada público. SVD aprende uma representação de 32 dimensões. Todos recebem a mesma janela de validação.
+- **O que representa um acerto?** Pelo menos uma das cinco indicações apareceu entre os artistas novos ouvidos naquele dia. Na avaliação offline conhecemos o histórico do ouvinte e excluímos os artistas já ouvidos. Na interface, conhecemos apenas os três artistas informados.
+- **Que número mostrar?** Na aba **Experimento**, o cosseno obteve 14,53% na validação e 15,05% no teste do experimento original por nome. Na aba do MLflow diário, leia o resultado da rodada que está demonstrando. Ela usa IDs de artista, outra janela temporal e o corte de disponibilidade das escutas. [Validação original](../resultados/validacao.json) · [Teste original](../resultados/teste.json)
+- **Que ganho veio do ETL?** Na comparação por nome versus MBID de 04 a 07/12, foram 78.788 avaliações ouvinte-dia pareadas. O Hit Rate@5 passou de 14,33% para 15,87%. Grafias ambíguas sem IDs continuam auditáveis na tabela de eventos. [Resultados e protocolo](../README.md#créditos-de-artistas-no-treino-diário)
+- **E se os dados ou o modelo falharem?** Uma reprovação do dbt bloqueia a publicação da nova versão. Para promover um campeão diário, ele deve superar popularidade na validação, registrar acerto no teste e respeitar a data já publicada. A API confere a integridade antes de trocar o modelo ativo. [Ensaio de falha em cópia isolada](Demonstrar-falha.md)
+- **Por que as vagas 4 e 5 podem surpreender?** No campeão por cosseno, as três primeiras posições usam a soma das afinidades. As duas últimas priorizam candidatos cuja ligação mais fraca com o trio é maior, quando há ligação positiva com os três. Os ouvintes em comum são contados para cada par.
