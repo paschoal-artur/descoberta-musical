@@ -1,8 +1,8 @@
 {
   "protocolo": "5-mbid-integral-sob-demanda-7d-cosseno-2-vagas",
   "experimento_mlflow": "6",
-  "run_mlflow": "e3cde8f0331244c184e5d367b486f0f9",
-  "dados_sha256": "00f2edbe4177c96dd3aa081de14530807bb86377f4afa8dc40f68b6ee6b88ab7",
+  "run_mlflow": "7cf23d135c584486846fdae9ba4d7f49",
+  "dados_sha256": "7653ba8eeac01064cacd6960bec40b5434bddcc352b1057e030e84c93eb0f3e6",
   "inicio_treino": "2026-11-29",
   "dia_validacao": "2026-12-06",
   "dia_teste": "2026-12-07",
@@ -43,5 +43,11 @@
     "artistas_recomendados": 38038,
     "cobertura_catalogo": 0.17904111007559284,
     "vagas_completadas_por_popularidade": 80
-  }
+  },
+  "verificacao_local": {
+    "run_mlflow": "e3cde8f0331244c184e5d367b486f0f9",
+    "dados_sha256": "00f2edbe4177c96dd3aa081de14530807bb86377f4afa8dc40f68b6ee6b88ab7",
+    "sha256": "a1e470df9762b4d46b5d0d68a06285dd242a129144e4e9f71db60449b25694ba"
+  },
+  "execucao_airflow": "ensaio__20261208T205155006450"
 }
