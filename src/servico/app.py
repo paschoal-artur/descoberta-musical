@@ -167,11 +167,14 @@ def criar_app(
     @app.get("/artistas", response_model=list[ArtistaItem], summary="Busca artistas no catálogo")
     def artistas(q: str = Query("", max_length=200), limite: int = Query(8, ge=1, le=30)):
         estado = sincronizar_modelo(app)
-        chave = busca_normalizada(q)
+        termos = busca_normalizada(q).split()
         busca = estado["busca"]
-        indices = [i for i, nome in enumerate(busca) if chave in nome]
-        if chave:
-            indices.sort(key=lambda i: (busca[i] != chave, not busca[i].startswith(chave), i))
+        if termos:
+            consulta = " ".join(termos)
+            indices = [i for i, nome in enumerate(busca) if all(termo in nome for termo in termos)]
+            indices.sort(key=lambda i: (busca[i] != consulta, not busca[i].startswith(consulta), consulta not in busca[i], i))
+        else:
+            indices = list(range(len(busca)))
         modelo = estado["modelo"]
         return [{"id": modelo["ids"][i], "nome": modelo["nomes"][i]} for i in indices[:limite]]
 

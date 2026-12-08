@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from time import monotonic, sleep
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import joblib
@@ -78,6 +79,15 @@ class TesteServico(unittest.TestCase):
         with self.assertRaises(HTTPError) as erro:
             self.consulta("/recomendacoes", ["Radiohead", "radiohead", "Björk"])
         self.assertEqual(erro.exception.code, 422)
+
+    def test_busca_por_multiplos_termos_encontra_artista_com_nome_intermediario(self):
+        for consulta in ("johann bach", "bach johann"):
+            with self.subTest(q=consulta):
+                achados = self.consulta("/artistas?" + urlencode({"q": consulta}))
+                self.assertIn("johann sebastian bach", [item["id"] for item in achados])
+        linkin = self.consulta("/artistas?" + urlencode({"q": "linkin   park"}))
+        self.assertEqual(linkin[0]["id"], "linkin park")
+        self.assertEqual(self.consulta("/artistas?" + urlencode({"q": "johann inexistente"})), [])
 
     def test_experimento_usa_fallback_de_teste_em_resultados_base(self):
         selecao = json.loads((RAIZ / "modelos/selecao.json").read_text())
