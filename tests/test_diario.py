@@ -1,5 +1,9 @@
+import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -158,3 +162,122 @@ class TesteDiario(unittest.TestCase):
             self.assertEqual(len(arquivos), 7)
             self.assertNotIn("diario/2020-12-04", recibos)
             self.assertEqual(set(recibos), {f"diario/2020-12-{d:02d}" for d in range(5, 14)})
+
+    def test_assinatura_manifesto_ignora_bytes_parquet(self):
+        inicio, primeiro = date(2020, 11, 29), date(2020, 12, 4)
+        teste = date(2020, 12, 5)
+        assinaturas = []
+        for extra in ({}, {"bytes_parquet": 123456}, {"bytes_parquet": 999999}):
+            with tempfile.TemporaryDirectory() as tmp, patch.multiple(pipeline, INICIO=inicio, TESTE=primeiro, DADOS=Path(tmp)):
+                dados = pipeline.DADOS
+                historico = dados / f"de-{inicio}-ate-{primeiro}-exclusivo"
+                historico.mkdir()
+                salvar_json(historico / "manifesto.json", {"fim_exclusivo": str(primeiro), "lotes": [{"lote": 1, **extra}]})
+                for dia in (primeiro - diario.DIA, primeiro, teste):
+                    pasta = dados / "diario" / str(dia)
+                    pasta.mkdir(parents=True)
+                    salvar_json(pasta / "manifesto.json", {"fim_exclusivo": str(dia + diario.DIA), "lotes": [{"lote": 2, **extra}]})
+                    banco = dados / "dbt" / str(dia)
+                    banco.mkdir(parents=True)
+                    (banco / "dia.duckdb").touch()
+                    salvar_json(banco / "atual.json", {"dia": str(dia), "banco": "dia.duckdb"})
+                _, manifestos = diario.fontes(teste)
+                assinaturas.append(manifestos)
+        self.assertEqual(assinaturas[0], assinaturas[1])
+        self.assertEqual(assinaturas[1], assinaturas[2])
+
+    @staticmethod
+    def _carregar_dag_sem_airflow(caminho):
+        funcoes = {}
+        airflow_mod = types.ModuleType("airflow")
+        airflow_sdk = types.ModuleType("airflow.sdk")
+        airflow_exc = types.ModuleType("airflow.sdk.exceptions")
+        airflow_tt = types.ModuleType("airflow.timetables")
+        airflow_trigger = types.ModuleType("airflow.timetables.trigger")
+        pendulum_mod = types.ModuleType("pendulum")
+        airflow_exc.AirflowSkipException = type("AirflowSkipException", (Exception,), {})
+        airflow_tt.trigger = airflow_trigger
+        airflow_trigger.CronTriggerTimetable = lambda *a, **kw: None
+        pendulum_mod.datetime = lambda *a, **kw: None
+        airflow_sdk.exceptions = airflow_exc
+        airflow_sdk.get_current_context = lambda: {"run_id": "run-teste"}
+        airflow_sdk.PokeReturnValue = lambda **kw: kw
+        def task_dec(*a, **kw):
+            def wrap(fn):
+                funcoes[fn.__name__] = fn
+                return lambda *ta, **tkw: None
+            if len(a) == 1 and callable(a[0]) and not kw:
+                return wrap(a[0])
+            return wrap
+        task_dec.sensor = lambda **kw: task_dec()
+        airflow_sdk.task = task_dec
+        airflow_sdk.dag = lambda **kw: (lambda f: f)
+        airflow_mod.sdk = airflow_sdk
+        stubs = {
+            "airflow": airflow_mod,
+            "airflow.sdk": airflow_sdk,
+            "airflow.sdk.exceptions": airflow_exc,
+            "airflow.timetables": airflow_tt,
+            "airflow.timetables.trigger": airflow_trigger,
+            "pendulum": pendulum_mod,
+        }
+        spec = importlib.util.spec_from_file_location("dag_teste", caminho)
+        modulo = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, stubs):
+            spec.loader.exec_module(modulo)
+        return modulo, funcoes
+
+    def test_dag_treino_diario_janela_pronta_exige_janela_completa(self):
+        raiz_repo = Path(__file__).resolve().parents[1]
+        mod, _ = self._carregar_dag_sem_airflow(raiz_repo / "dags/treino_diario.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            proc = raiz / "dados/processados"
+            hist = proc / "de-2026-11-29-ate-2026-12-04-exclusivo"
+            hist.mkdir(parents=True)
+            salvar_json(hist / "manifesto.json", {"fim_exclusivo": "2026-12-04", "lotes": [{"lote": 1}]})
+
+            def publicar_dia(dia):
+                p_dir = proc / "diario" / str(dia)
+                p_dir.mkdir(parents=True, exist_ok=True)
+                salvar_json(p_dir / "manifesto.json", {"fim_exclusivo": str(dia + diario.DIA), "lotes": [{"lote": 2}]})
+                b_dir = proc / "dbt" / str(dia)
+                b_dir.mkdir(parents=True, exist_ok=True)
+                (b_dir / "musica.duckdb").write_bytes(b"ok")
+                salvar_json(b_dir / "atual.json", {"dia": str(dia), "banco": "musica.duckdb"})
+
+            for d in (3, 4, 6, 7):
+                publicar_dia(date(2026, 12, d))
+            self.assertFalse(mod.janela_pronta(raiz, date(2026, 12, 7)))
+            publicar_dia(date(2026, 12, 5))
+            self.assertTrue(mod.janela_pronta(raiz, date(2026, 12, 7)))
+
+        # Após 7 dias do início da série, dispensa histórico inicial e exige 05..13.
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            proc = raiz / "dados/processados"
+            for d in range(5, 14):
+                dia = date(2026, 12, d)
+                p_dir = proc / "diario" / str(dia)
+                p_dir.mkdir(parents=True)
+                salvar_json(p_dir / "manifesto.json", {"fim_exclusivo": str(dia + diario.DIA), "lotes": [{"lote": d}]})
+                b_dir = proc / "dbt" / str(dia)
+                b_dir.mkdir(parents=True)
+                (b_dir / "musica.duckdb").write_bytes(b"ok")
+                salvar_json(b_dir / "atual.json", {"dia": str(dia), "banco": "musica.duckdb"})
+            self.assertTrue(mod.janela_pronta(raiz, date(2026, 12, 13)))
+
+    def test_dag_coleta_publicar_tabelas_nao_falha_quando_historico_falha(self):
+        raiz_repo = Path(__file__).resolve().parents[1]
+        mod, funcoes = self._carregar_dag_sem_airflow(raiz_repo / "dags/coleta_listenbrainz.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            airflow_home = Path(tmp) / ".airflow"
+            airflow_home.mkdir()
+            with patch.dict("os.environ", {"AIRFLOW_HOME": str(airflow_home)}), \
+                 patch.object(mod, "executar") as exec_mock, \
+                 patch.object(mod.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "origem.json ausente")), \
+                 self.assertLogs(level="WARNING") as logs:
+                fim = funcoes["publicar_tabelas"]({"fim": "2026-12-05", "versao": "a" * 32})
+            self.assertEqual(fim, "2026-12-05")
+            exec_mock.assert_called_once_with("transformar.py", "publicar", "2026-12-05", "a" * 32, "--execucao", "run-teste")
+            self.assertTrue(any("historico-coleta.md" in msg for msg in logs.output))

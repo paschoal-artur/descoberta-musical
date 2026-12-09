@@ -20,8 +20,14 @@ select
     ouvinte,
     artista,
     artista_exibicao,
-    artist_credit_id,
-    artist_credit_mbids,
+    first_value(artist_credit_id) over (
+        partition by ouvinte, ouvido_utc, chave_gravacao
+        order by len(artist_credit_mbids) desc, (artist_credit_id is null), publicado_utc, recebido_utc, artista_exibicao, artist_credit_mbids
+    ) as artist_credit_id,
+    first_value(artist_credit_mbids) over (
+        partition by ouvinte, ouvido_utc, chave_gravacao
+        order by len(artist_credit_mbids) desc, publicado_utc, recebido_utc, artista_exibicao, artist_credit_mbids
+    ) as artist_credit_mbids,
     ouvido_utc,
     recebido_utc,
     publicado_utc

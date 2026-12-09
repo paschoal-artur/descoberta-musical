@@ -32,6 +32,15 @@ def inicio_treino(validacao):
     return max(p.INICIO, validacao - timedelta(days=JANELA_DIAS))
 
 
+def assinatura_manifesto(caminho):
+    dados = json.loads(caminho.read_text())
+    canonico = {
+        **dados,
+        "lotes": [{k: v for k, v in lote.items() if k != "bytes_parquet"} for lote in dados.get("lotes", [])],
+    }
+    return hashlib.sha256(json.dumps(canonico, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def fontes(teste):
     validacao = teste - DIA
     inicio = inicio_treino(validacao)
@@ -53,7 +62,7 @@ def fontes(teste):
             arquivos.extend(particao)
         pastas.append(pasta)
         dia += DIA
-    manifestos = {str(pasta.relative_to(p.DADOS)): p.sha256(pasta / "manifesto.json") for pasta in pastas}
+    manifestos = {str(pasta.relative_to(p.DADOS)): assinatura_manifesto(pasta / "manifesto.json") for pasta in pastas}
     return arquivos, manifestos
 
 

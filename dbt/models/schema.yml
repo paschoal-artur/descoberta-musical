@@ -39,13 +39,21 @@ models:
     columns:
       - name: mbid
         data_tests: [unique, not_null]
+      - name: nome
+        data_tests: [not_null]
   - name: creditos_por_nome
     description: Créditos exatos e inequívocos conhecidos antes do corte, usados quando faltam IDs.
     columns:
       - name: artista
         data_tests: [unique, not_null]
+      - name: ids
+        data_tests: [not_null]
   - name: perfil_ouvinte_mbid
     description: Cada escuta deduplicada conta uma vez para cada MBID distinto creditado.
     columns:
+      - name: ouvinte
+        data_tests: [not_null]
       - name: artista
+        data_tests: [not_null]
+      - name: total_escutas
         data_tests: [not_null]

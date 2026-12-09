@@ -8,6 +8,7 @@ vars:
   inicio_treino_utc: "2026-11-29 00:00:00"
   inicio_validacao_utc: "2026-12-03 00:00:00"
   limite_publicacao_treino_utc: "2026-12-03 09:00:00"
+  minimo_escutas_diarias: 1
 models:
   descoberta_musical:
     +materialized: table

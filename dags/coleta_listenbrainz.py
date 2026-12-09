@@ -1,4 +1,5 @@
 """Coleta diária do dia UTC encerrado, testes de dados e publicação para a dupla."""
+import logging
 import os
 import subprocess
 import sys
@@ -60,7 +61,11 @@ def coleta_listenbrainz():
         executar("transformar.py", "publicar", candidato["fim"], candidato["versao"],
                  "--execucao", get_current_context()["run_id"])
         raiz = Path(os.environ["AIRFLOW_HOME"]).parent
-        subprocess.run([sys.executable, "-m", "src.dados.historico"], cwd=raiz, check=True)
+        hist = subprocess.run([sys.executable, "-m", "src.dados.historico"], cwd=raiz,
+                              check=False, capture_output=True, text=True)
+        if hist.returncode != 0:
+            logging.warning("Falha ao atualizar historico-coleta.md (código %s): %s",
+                            hist.returncode, (hist.stderr or hist.stdout).strip())
         return candidato["fim"]
 
     @task

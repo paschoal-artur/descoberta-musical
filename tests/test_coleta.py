@@ -1,6 +1,7 @@
 """Um TAR vazio entre dois TARs com escutas não pode apagar a origem do próximo lote."""
 import hashlib
 import io
+import json
 import sys
 import tarfile
 import tempfile
@@ -12,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/dados"))
 import coleta
 import lotes
+import transformar
 
 
 class RespostaFalsa(io.BytesIO):
@@ -120,6 +122,89 @@ class TesteColeta(unittest.TestCase):
                     lotes.baixar((9999, "https://example.invalid/lote.tar"))
             self.assertFalse((Path(tmp) / "9999/lote.tar").exists())
             self.assertFalse((Path(tmp) / "9999/origem.json").exists())
+
+    def test_organizar_omite_bytes_parquet_do_manifesto_mas_mantem_na_ficha_local(self):
+        with tempfile.TemporaryDirectory() as tmp, coleta.conectar() as db:
+            raiz = Path(tmp)
+            brutos = raiz / "brutos"
+            proc = raiz / "proc"
+            fixos = raiz / "fixos.json"
+            fixos.write_text("[]")
+            escuta = raiz / "exemplo.parquet"
+            db.sql("""SELECT TIMESTAMP '2026-12-05 12:00:00' AS listened_at,
+                      TIMESTAMP '2026-12-05 12:05:00' AS created, 11::BIGINT AS user_id,
+                      'Artista' AS artist_name, 25::BIGINT AS artist_credit_id,
+                      'gravacao' AS recording_msid""").write_parquet(str(escuta))
+            pasta_lote = brutos / "2831"
+            pasta_lote.mkdir(parents=True)
+            nome_tar = "listenbrainz-spark-dump-2831-20261206-000003-incremental.tar"
+            with tarfile.open(pasta_lote / nome_tar, "w") as tar:
+                for campo, valor in (("START_TIMESTAMP", b"2026-12-05T00:00:00+00:00"),
+                                     ("END_TIMESTAMP", b"2026-12-06T00:00:00+00:00")):
+                    membro = tarfile.TarInfo(campo)
+                    membro.size = len(valor)
+                    tar.addfile(membro, io.BytesIO(valor))
+                tar.add(escuta, arcname="0.parquet")
+            sha = hashlib.sha256((pasta_lote / nome_tar).read_bytes()).hexdigest()
+            (pasta_lote / "origem.json").write_text(json.dumps({
+                "lote": 2831, "arquivo": nome_tar, "sha256": sha,
+                "publicado_utc": "2026-12-06T01:00:00+00:00",
+            }))
+            destino = proc / "diario/2026-12-05"
+            with patch.multiple(coleta, BRUTOS=brutos, PROCESSADOS=proc, FIXOS=fixos):
+                coleta.organizar(date(2026, 12, 6), date(2026, 12, 5), destino)
+            manifesto = json.loads((destino / "manifesto.json").read_text())
+            self.assertNotIn("bytes_parquet", manifesto["lotes"][0])
+            ficha_local = json.loads((destino / f"v{coleta.VERSAO}/2831.json").read_text())
+            self.assertGreater(ficha_local["bytes_parquet"], 0)
+
+    def test_preparar_lote_recalcula_quando_publicado_utc_muda(self):
+        with tempfile.TemporaryDirectory() as tmp, coleta.conectar() as db:
+            pasta = Path(tmp)
+            escuta = pasta / "exemplo.parquet"
+            db.sql("""SELECT TIMESTAMP '2026-12-01 12:00:00' AS listened_at,
+                      TIMESTAMP '2026-12-01 13:00:00' AS created, 11::BIGINT AS user_id,
+                      'Artista' AS artist_name, 25::BIGINT AS artist_credit_id,
+                      'gravacao' AS recording_msid""").write_parquet(str(escuta))
+            ficha = gravar_lote(pasta, 1, escuta)
+            with patch.object(coleta, "BRUTOS", pasta):
+                meta1 = coleta.preparar_lote(db, ficha, pasta, coleta.TESTE)
+                ficha_atualizada = dict(ficha, publicado_utc="2026-12-03T08:00:00+00:00")
+                meta2 = coleta.preparar_lote(db, ficha_atualizada, pasta, coleta.TESTE)
+                self.assertEqual(meta2["publicado_utc"], "2026-12-03T08:00:00+00:00")
+                pub = db.execute("SELECT publicado_utc FROM read_parquet(?)",
+                                 [str(pasta / meta2["arquivo"])]).fetchone()[0]
+                self.assertEqual(pub.isoformat(), "2026-12-03T08:00:00")
+
+    def test_transformar_publicar_valida_banco_e_testes_aprovados(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(transformar, "PROCESSADOS", Path(tmp)):
+            fim = date(2026, 12, 5)
+            versao = "a" * 32
+            pasta = transformar.diretorio(fim, versao)
+            (pasta / "target").mkdir(parents=True)
+            aprovado = {
+                "dia": "2026-12-04",
+                "banco": f"versoes/{versao}/musica.duckdb",
+                "testes": f"versoes/{versao}/target/run_results.json",
+            }
+            lotes.salvar_json(pasta / "aprovado.json", aprovado)
+            lotes.salvar_json(pasta / "target/run_results.json",
+                              {"results": [{"unique_id": "test.a", "status": "pass"}]})
+            with self.assertRaises(FileNotFoundError):
+                transformar.publicar(fim, versao, "run-1")
+
+            (pasta / "musica.duckdb").write_bytes(b"duckdb-ok")
+            lotes.salvar_json(pasta / "target/run_results.json",
+                              {"results": [{"unique_id": "test.a", "status": "fail"}]})
+            with self.assertRaisesRegex(ValueError, "não aprovou"):
+                transformar.publicar(fim, versao, "run-2")
+
+            lotes.salvar_json(pasta / "target/run_results.json",
+                              {"results": [{"unique_id": "test.a", "status": "pass"}]})
+            transformar.publicar(fim, versao, "run-3")
+            atual = json.loads((pasta.parent.parent / "atual.json").read_text())
+            self.assertEqual(atual["execucao_airflow"], "run-3")
+            self.assertEqual(atual["banco"], aprovado["banco"])
 
 
 if __name__ == "__main__":
