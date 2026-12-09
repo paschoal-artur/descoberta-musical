@@ -1,4 +1,5 @@
 """Um evento único pode pertencer a vários artistas no treino e na avaliação."""
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -65,3 +66,72 @@ class TesteCreditos(unittest.TestCase):
                     perfis = pipeline.montar_avaliacao(db,date(2026,12,3),{"ids":[a,b,c,d,e,"f","g","h"],
                         "identidade_artista":"mbid"},[1],csr_matrix([[1,1,1,0,0,0,0,0]]))
                     self.assertEqual(perfis[0][2],{3,4})
+
+    def test_deduplicacao_preserva_mbids_da_copia_enriquecida(self):
+        a = "10000000-0000-4000-8000-000000000001"
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            pasta = raiz / "diario/2026-12-03"
+            pasta.mkdir(parents=True)
+            treino = raiz / "treino.parquet"
+            with duckdb.connect() as db:
+                db.execute("""create table eventos(ouvinte bigint, artista varchar, artist_credit_id bigint,
+                    artist_credit_mbids varchar[], recording_msid varchar, ouvido_utc timestamp,
+                    recebido_utc timestamp, publicado_utc timestamp)""")
+                # 1a cópia sem MBIDs (publicado antes) com grafia original; 2a cópia com MBIDs dentro do corte.
+                db.execute("""insert into eventos values
+                    (1, 'Artist Original', NULL, []::varchar[], 'rec-1', '2026-12-01 10:00:00', '2026-12-01 10:01:00', '2026-12-02 01:00:00'),
+                    (1, 'Artist Atualizado', 99, [?]::varchar[], 'rec-1', '2026-12-01 10:00:00', '2026-12-01 10:02:00', '2026-12-03 01:00:00')""", [a])
+                db.sql("from eventos").write_parquet(str(treino))
+                db.execute("delete from eventos")
+                db.execute("""insert into eventos values
+                    (1, 'Artist Original', 99, [?]::varchar[], 'rec-2', '2026-12-03 12:00:00', '2026-12-03 12:01:00', '2026-12-04 01:00:00')""", [a])
+                db.sql("from eventos").write_parquet(str(pasta / "1.parquet"))
+            salvar_json(pasta / "manifesto.json", dict(inicio="2026-12-03", fim_exclusivo="2026-12-04",
+                                                       lotes=[{"lote": 1, "escutas": 1}]))
+            build = raiz / "build"
+            build.mkdir()
+            banco = construir_banco(build, pasta, [str(treino)])
+            with duckdb.connect(str(banco), read_only=True) as db:
+                self.assertEqual(db.sql("select artista_exibicao, artist_credit_id, artist_credit_mbids from escutas_treino").fetchall(),
+                                 [("Artist Original", 99, [a])])
+                self.assertEqual(db.sql("select ouvinte, artista, total_escutas from perfil_ouvinte_mbid").fetchall(),
+                                 [(1, a, 1)])
+                self.assertEqual(db.sql("select ouvinte, artista, total_escutas from perfil_ouvinte_artista").fetchall(),
+                                 [(1, "artist original", 1)])
+
+    def test_dbt_rejeita_particao_diaria_corrompida_e_volume_abaixo_do_minimo(self):
+        a = "10000000-0000-4000-8000-000000000001"
+        for caso, inserir_dia, kwargs in [
+            ("nulos_e_mbid_duplicado",
+             "insert into ev values (NULL, NULL, NULL, [?, ?]::varchar[], NULL, '2026-12-03 12:00:00', NULL, NULL)",
+             {}),
+            ("sem_artistas_identificaveis",
+             "insert into ev values (1, '   ', NULL, []::varchar[], NULL, '2026-12-03 12:00:00', '2026-12-03 12:01:00', '2026-12-04 01:00:00')",
+             {}),
+            ("abaixo_do_minimo",
+             "insert into ev values (1, 'Artista', 1, [?]::varchar[], 'r', '2026-12-03 12:00:00', '2026-12-03 12:01:00', '2026-12-04 01:00:00')",
+             {"minimo_escutas_diarias": 10}),
+        ]:
+            with self.subTest(caso=caso), tempfile.TemporaryDirectory() as tmp:
+                raiz = Path(tmp)
+                pasta = raiz / "diario/2026-12-03"
+                pasta.mkdir(parents=True)
+                treino = raiz / "treino.parquet"
+                with duckdb.connect() as db:
+                    db.execute("""create table ev(ouvinte bigint, artista varchar, artist_credit_id bigint,
+                        artist_credit_mbids varchar[], recording_msid varchar, ouvido_utc timestamp,
+                        recebido_utc timestamp, publicado_utc timestamp)""")
+                    db.execute("""insert into ev values
+                        (1, 'Artista', 1, [?]::varchar[], 'rt', '2026-12-01 10:00:00', '2026-12-01 10:01:00', '2026-12-02 01:00:00')""", [a])
+                    db.sql("from ev").write_parquet(str(treino))
+                    db.execute("delete from ev")
+                    params = [a, a] if caso == "nulos_e_mbid_duplicado" else ([a] if caso == "abaixo_do_minimo" else [])
+                    db.execute(inserir_dia, params)
+                    db.sql("from ev").write_parquet(str(pasta / "1.parquet"))
+                salvar_json(pasta / "manifesto.json", dict(inicio="2026-12-03", fim_exclusivo="2026-12-04",
+                                                           lotes=[{"lote": 1, "escutas": 1}]))
+                build = raiz / "build"
+                build.mkdir()
+                with self.assertRaises(subprocess.CalledProcessError):
+                    construir_banco(build, pasta, [str(treino)], **kwargs)

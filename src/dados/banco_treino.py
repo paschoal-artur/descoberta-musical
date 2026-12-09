@@ -1,6 +1,7 @@
 """Constrói e testa as mesmas tabelas dbt para os cortes oficial e diário."""
 import json
 import os
+import shutil
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
@@ -28,7 +29,9 @@ def construir_banco(pasta, particao, arquivos_treino, **cortes):
     ambiente = dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false",
                     DBT_LOG_PATH=str(pasta / "logs"), DBT_TARGET_PATH=str(pasta / "target"),
                     BANCO_DBT=str(banco))
-    subprocess.run([str(raiz / ".venv-dbt/bin/dbt"), "build", "--project-dir", str(projeto),
+    dbt = raiz / ".venv-dbt/bin/dbt"
+    executavel = str(dbt) if dbt.is_file() else (shutil.which("dbt") or str(dbt))
+    subprocess.run([executavel, "build", "--project-dir", str(projeto),
                     "--profiles-dir", str(projeto), "--vars", json.dumps(variaveis)],
                    cwd=pasta, env=ambiente, check=True)
     return banco

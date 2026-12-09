@@ -70,6 +70,7 @@ def preparar_lote(db, ficha, pasta, fim, inicio=INICIO):
     if destino.is_file() and metadados.is_file():
         existente = json.loads(metadados.read_text())
         if (existente["sha256_origem"] == ficha["sha256"] and existente.get("versao") == VERSAO
+                and existente.get("publicado_utc") == ficha["publicado_utc"]
                 and destino.stat().st_size == existente["bytes_parquet"]):
             return existente
     arquivo = BRUTOS / str(codigo) / ficha["arquivo"]
@@ -159,7 +160,8 @@ def organizar(fim, inicio=INICIO, pasta=None):
                 raise ValueError(f"Os lotes locais divergem do manifesto de {pasta.name}")
         lotes = [preparar_lote(db, ficha, pasta, fim, inicio) for ficha in fichas]
         conferir_cobertura(lotes, fim, inicio)
-        salvar_json(pasta / "manifesto.json", dict(inicio=str(inicio), fim_exclusivo=str(fim), lotes=lotes))
+        lotes_manifesto = [{k: v for k, v in lote.items() if k != "bytes_parquet"} for lote in lotes]
+        salvar_json(pasta / "manifesto.json", dict(inicio=str(inicio), fim_exclusivo=str(fim), lotes=lotes_manifesto))
 
 
 def migrar_creditos(fim):
