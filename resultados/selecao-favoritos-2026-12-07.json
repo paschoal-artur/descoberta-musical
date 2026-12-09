@@ -1,0 +1,228 @@
+{
+  "catalogo": 212454,
+  "inicio_treino": "2026-11-29",
+  "metodo": "cosseno",
+  "sementes": 3,
+  "sugestoes": 5,
+  "vagas_trio": 2,
+  "limite_para_ancoras": 2000,
+  "publico_minimo_das_ancoras": 168,
+  "prior_publico": 20,
+  "selecao": "maior número de acertos na validação; empate pela ordem das regras",
+  "vencedora_validacao": "prioridade_top_2000",
+  "validacao": {
+    "data": "2026-12-06",
+    "regras": {
+      "frequencia": {
+        "ouvintes": 21908,
+        "acertos": 1605,
+        "ganhos_sobre_frequencia": 0,
+        "perdas_para_frequencia": 0,
+        "hit_rate_5": 0.07326090925689246
+      },
+      "um_favorito_duas_ancoras": {
+        "ouvintes": 21908,
+        "acertos": 1932,
+        "ganhos_sobre_frequencia": 695,
+        "perdas_para_frequencia": 368,
+        "hit_rate_5": 0.08818696366624064
+      },
+      "prioridade_top_2000": {
+        "ouvintes": 21908,
+        "acertos": 1998,
+        "ganhos_sobre_frequencia": 870,
+        "perdas_para_frequencia": 477,
+        "hit_rate_5": 0.09119956180390724
+      },
+      "frequencia_com_publico": {
+        "ouvintes": 21908,
+        "acertos": 1876,
+        "ganhos_sobre_frequencia": 540,
+        "perdas_para_frequencia": 269,
+        "hit_rate_5": 0.08563081979185685
+      }
+    },
+    "grupos": {
+      "trio_alterado": {
+        "frequencia": {
+          "ouvintes": 14366,
+          "acertos": 891,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.062021439509954056
+        },
+        "um_favorito_duas_ancoras": {
+          "ouvintes": 14366,
+          "acertos": 1200,
+          "ganhos_sobre_frequencia": 660,
+          "perdas_para_frequencia": 351,
+          "hit_rate_5": 0.08353055826256439
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 14366,
+          "acertos": 1266,
+          "ganhos_sobre_frequencia": 835,
+          "perdas_para_frequencia": 460,
+          "hit_rate_5": 0.08812473896700543
+        },
+        "frequencia_com_publico": {
+          "ouvintes": 14366,
+          "acertos": 1127,
+          "ganhos_sobre_frequencia": 447,
+          "perdas_para_frequencia": 211,
+          "hit_rate_5": 0.07844911596825839
+        }
+      },
+      "novos_elegiveis": {
+        "frequencia": {
+          "ouvintes": 2573,
+          "acertos": 81,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.03148076175670424
+        },
+        "um_favorito_duas_ancoras": {
+          "ouvintes": 2573,
+          "acertos": 99,
+          "ganhos_sobre_frequencia": 35,
+          "perdas_para_frequencia": 17,
+          "hit_rate_5": 0.0384764865915274
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 2573,
+          "acertos": 99,
+          "ganhos_sobre_frequencia": 35,
+          "perdas_para_frequencia": 17,
+          "hit_rate_5": 0.0384764865915274
+        },
+        "frequencia_com_publico": {
+          "ouvintes": 2573,
+          "acertos": 110,
+          "ganhos_sobre_frequencia": 46,
+          "perdas_para_frequencia": 17,
+          "hit_rate_5": 0.04275165176836378
+        }
+      },
+      "trio_igual": {
+        "frequencia": {
+          "ouvintes": 4969,
+          "acertos": 633,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.12738981686456027
+        },
+        "um_favorito_duas_ancoras": {
+          "ouvintes": 4969,
+          "acertos": 633,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.12738981686456027
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 4969,
+          "acertos": 633,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.12738981686456027
+        },
+        "frequencia_com_publico": {
+          "ouvintes": 4969,
+          "acertos": 639,
+          "ganhos_sobre_frequencia": 47,
+          "perdas_para_frequencia": 41,
+          "hit_rate_5": 0.1285973032803381
+        }
+      }
+    },
+    "n_artistas_trocados_por_ouvinte_alterado": {
+      "1": 5694,
+      "2": 5259,
+      "3": 3413
+    },
+    "mediana_publico_artistas_que_entraram_no_trio_por_frequencia": 41.0,
+    "mediana_publico_artistas_que_sairam_do_trio_por_frequencia": 499.0
+  },
+  "teste": {
+    "data": "2026-12-07",
+    "regras": {
+      "frequencia": {
+        "ouvintes": 25733,
+        "acertos": 2134,
+        "ganhos_sobre_frequencia": 0,
+        "perdas_para_frequencia": 0,
+        "hit_rate_5": 0.08292853534372206
+      },
+      "prioridade_top_2000": {
+        "ouvintes": 25733,
+        "acertos": 2665,
+        "ganhos_sobre_frequencia": 1161,
+        "perdas_para_frequencia": 630,
+        "hit_rate_5": 0.10356351766214589
+      }
+    },
+    "grupos": {
+      "trio_alterado": {
+        "frequencia": {
+          "ouvintes": 16884,
+          "acertos": 1190,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.07048092868988391
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 16884,
+          "acertos": 1697,
+          "ganhos_sobre_frequencia": 1109,
+          "perdas_para_frequencia": 602,
+          "hit_rate_5": 0.10050935797204454
+        }
+      },
+      "novos_elegiveis": {
+        "frequencia": {
+          "ouvintes": 3105,
+          "acertos": 127,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.04090177133655395
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 3105,
+          "acertos": 151,
+          "ganhos_sobre_frequencia": 52,
+          "perdas_para_frequencia": 28,
+          "hit_rate_5": 0.04863123993558776
+        }
+      },
+      "trio_igual": {
+        "frequencia": {
+          "ouvintes": 5744,
+          "acertos": 817,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.14223537604456823
+        },
+        "prioridade_top_2000": {
+          "ouvintes": 5744,
+          "acertos": 817,
+          "ganhos_sobre_frequencia": 0,
+          "perdas_para_frequencia": 0,
+          "hit_rate_5": 0.14223537604456823
+        }
+      }
+    },
+    "n_artistas_trocados_por_ouvinte_alterado": {
+      "1": 6765,
+      "2": 6123,
+      "3": 3996
+    },
+    "mediana_publico_artistas_que_entraram_no_trio_por_frequencia": 41.0,
+    "mediana_publico_artistas_que_sairam_do_trio_por_frequencia": 499.0
+  },
+  "manifestos": {
+    "de-2026-11-29-ate-2026-12-04-exclusivo": "c2caf791f4eb8a243b3eb177ea4300f7c4343a8d58850b81e84a496484d97128",
+    "diario/2026-12-04": "e146de137d41c8b64ec5106b29384915212002d2f0c02b0e269de4185ac47f00",
+    "diario/2026-12-05": "08cbb07731463efc688aa6cd37549fa7fdad75dc0c1a176eea4d1c24da4ed08a",
+    "diario/2026-12-06": "9792e17d4760973ab5ecbb38f4b3cd88db17a3efaa8a213cf49621235c9387b6",
+    "diario/2026-12-07": "6ad29c4b6dff169fda2e01a29f4d40b0217de1f21823fe374cf69d155578544a"
+  }
+}

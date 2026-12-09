@@ -10,13 +10,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 import duckdb
+import joblib
 import numpy as np
 from scipy.sparse import csr_matrix
 
 from src.dados.lotes import salvar_json
 from src.modelos import pipeline
 from src.modelos.catalogo_amplo import recomendar
-from src.modelos.recomendador import CossenoPorTrio, afinidades_do_trio, compactar_modelo, explicar, preparar_modelo, ranking
+from src.modelos.recomendador import (CossenoPorTrio, afinidades_do_trio, compactar_modelo, explicar,
+                                      preparar_modelo, ranking, vagas_publicadas)
 
 
 class TesteModelagem(unittest.TestCase):
@@ -65,6 +67,46 @@ class TesteModelagem(unittest.TestCase):
             esperado, _ = ranking(denso, trio, conhecidos, vagas_trio=2)
             np.testing.assert_array_equal(recomendar(afinidades, livres, 12), esperado)
 
+    def test_cosseno_assimetrico_inverte_a_ordem_dos_candidatos(self):
+        escutas = np.zeros((42, 5), dtype=np.int32)
+        escutas[:10, 0] = 1
+        escutas[[0, 1, 2, 10], 1] = 1  # Três ouvintes em comum de um público de quatro.
+        escutas[:6, 2] = 1
+        escutas[10:40, 2] = 1          # Seis ouvintes em comum de um público de 36.
+        escutas[40, 3] = escutas[41, 4] = 1
+        presenca = csr_matrix(escutas)
+        comum = escutas.T @ escutas
+        denso = dict(ids=list(range(5)), comum=comum, publico=np.diag(comum))
+        esparso = dict(ids=denso["ids"], indice=CossenoPorTrio(presenca))
+        trio = [0, 3, 4]
+        for metodo, esperada in (("cosseno", [1, 2]), ("cosseno_assimetrico", [2, 1])):
+            with self.subTest(metodo=metodo):
+                a = pipeline.ajustar(denso, presenca, metodo)
+                b = pipeline.ajustar(esparso, presenca, metodo)
+                np.testing.assert_allclose(b["indice"].afinidades(trio), a["similaridade"][trio], rtol=1e-6)
+                for modelo in (a, b):
+                    ordem, _ = ranking(modelo, trio, quantidade=2)
+                    np.testing.assert_array_equal(ordem, esperada)
+        self.assertEqual(vagas_publicadas(dict(metodo="cosseno_assimetrico")), 2)
+
+    def test_artefato_denso_preserva_o_beta_do_treino_e_le_o_formato_anterior(self):
+        comum = np.array([[10, 3], [3, 4]], dtype=np.int32)
+        base = dict(ids=[0, 1], comum=comum, publico=np.diag(comum))
+        with patch.object(pipeline, "BETA_ASSIMETRICO", 0.7):
+            modelo = pipeline.ajustar(base, None, "cosseno_assimetrico")
+        with tempfile.TemporaryDirectory() as tmp:
+            arquivo = Path(tmp) / "modelo.joblib"
+            joblib.dump(compactar_modelo(modelo), arquivo)
+            salvo = joblib.load(arquivo)
+        self.assertNotIn("similaridade", salvo)
+        self.assertEqual(salvo["beta"], 0.7)
+        reconstruido = preparar_modelo(dict(salvo))
+        np.testing.assert_array_equal(reconstruido["similaridade"], modelo["similaridade"])
+        self.assertAlmostEqual(reconstruido["similaridade"][0, 1], 3 / (10 ** 0.3 * 4 ** 0.7), places=6)
+        del salvo["beta"]
+        antigo = preparar_modelo(salvo)
+        self.assertAlmostEqual(antigo["similaridade"][0, 1], 3 / (10 ** 0.8 * 4 ** 0.2), places=6)
+
     def test_catalogo_diario_inclui_artista_de_um_ouvinte_e_pontua_so_o_trio(self):
         with duckdb.connect() as db:
             db.execute("""create table perfil_ouvinte_mbid as
@@ -75,7 +117,7 @@ class TesteModelagem(unittest.TestCase):
         self.assertEqual(len(base["ids"]), 11)
         self.assertEqual(base["publico"][-1], 1)
         sementes = [0, 5, 10]
-        for metodo in pipeline.METODOS:
+        for metodo in pipeline.METODOS + ("cosseno_assimetrico",):
             with self.subTest(metodo=metodo):
                 modelo = preparar_modelo(compactar_modelo(pipeline.ajustar(base, presenca, metodo)))
                 self.assertNotIn("similaridade", modelo)

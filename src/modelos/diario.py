@@ -16,13 +16,16 @@ import mlflow
 from src.dados.banco_treino import arquivos_da_particao, construir_banco
 from src.dados.lotes import salvar_json, trava
 from src.modelos import pipeline as p
-from src.modelos.recomendador import VAGAS_TRIO, compactar_modelo, preparar_modelo, vagas_publicadas
+from src.modelos.recomendador import BETA_ASSIMETRICO, VAGAS_TRIO, compactar_modelo, preparar_modelo, vagas_publicadas
 
 EXPERIMENTO = "Descoberta musical · Diário por MBID"
 DIA = timedelta(days=1)
 HORA = time(9)  # UTC, horário de disponibilidade simulado para cada previsão
 JANELA_DIAS = 7
-PROTOCOLO = f"5-mbid-integral-sob-demanda-{JANELA_DIAS}d-cosseno-{VAGAS_TRIO}-vagas"
+# O experimento oficial (03/12 e 04/12) segue congelado com três métodos. O treino diário
+# acrescenta o cosseno assimétrico, que penaliza menos artistas populares no catálogo integral.
+METODOS = p.METODOS + ("cosseno_assimetrico",)
+PROTOCOLO = f"6-mbid-integral-sob-demanda-{JANELA_DIAS}d-{len(METODOS)}-candidatos-beta-{BETA_ASSIMETRICO}-{VAGAS_TRIO}-vagas"
 
 
 def inicio_treino(validacao):
@@ -129,14 +132,15 @@ def comparar(db, pasta, validacao, teste):
     resultados = {}
     melhor = None
     binario = pasta / "campeao.joblib"
-    for metodo in p.METODOS:
+    for metodo in METODOS:
         modelo = p.ajustar(base, presenca, metodo)
         metricas = p.avaliar(modelo, perfis, vagas_trio=vagas_publicadas(modelo))
         with mlflow.start_run(run_name=f"{validacao} · {metodo}", nested=True,
                               tags={"etapa": "validacao", "data_teste": str(teste)}):
             mlflow.log_params(dict(metodo=metodo, identidade_artista="mbid", validacao=str(validacao), fim_treino_exclusivo=str(validacao),
                                    vagas_trio=vagas_publicadas(modelo), catalogo=len(base["ids"]), sementes=3, sugestoes=5,
-                                   dimensoes_svd=p.DIMENSOES if metodo == "svd" else 0))
+                                   dimensoes_svd=p.DIMENSOES if metodo == "svd" else 0,
+                                   beta=BETA_ASSIMETRICO if metodo == "cosseno_assimetrico" else (0.5 if metodo == "cosseno" else 0)))
             mlflow.log_metrics(metricas)
         print(f"Validação {validacao} · {metodo} · {metricas}", flush=True)
         resultados[metodo] = metricas

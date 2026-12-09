@@ -17,7 +17,7 @@ A proposta abaixo ocupa **12 minutos**, ajustáveis ao tempo da banca. O enuncia
 | 9:30–11:15 | Swagger e interface do **Docker** | **Serviço.** Em `GET /saude`, confira `origem`, `dia_teste`, `metodo` e `versao`. Mostre o número de artistas, `criterio_catalogo=todos_do_treino` e `calculo_afinidade=sob_demanda`. Execute `POST /recomendacoes` com o trio do início. Mostre cinco artistas distintos, a versão na resposta e a conexão de uma sugestão com o trio. Repita um artista na requisição para mostrar a validação HTTP 422. |
 | 11:15–12:00 | Resultado na tela | **Desafios e conclusão.** Explique que “novo” depende da janela observada e que os dados refletem os ouvintes do ListenBrainz. Feche mostrando a sequência de evidências que permite a outra pessoa reproduzir a recomendação. |
 
-Na demonstração, passem do notebook para uma coleta com a frase “O notebook mede a cobertura do recorte original. Hoje a janela diária inclui todos os artistas identificados no treino”. Na passagem para a API, perguntem “Qual desses três modelos está respondendo agora?”. [Notebook executado](../notebooks/analise_exploratoria.ipynb) · [Histórico das coletas](../resultados/historico-coleta.md)
+Na demonstração, passem do notebook para uma coleta com a frase “O notebook mede a cobertura do recorte original. Hoje a janela diária inclui todos os artistas identificados no treino”. Na passagem para a API, perguntem “Qual dos quatro candidatos da rodada diária está respondendo agora?”. [Notebook executado](../notebooks/analise_exploratoria.ipynb) · [Histórico das coletas](../resultados/historico-coleta.md)
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,7 @@ Os links acima abrem a instalação Docker da dupla. Os identificadores permitem
 
 ## Respostas curtas para a arguição
 
-- **Por que três métodos?** Popularidade estabelece a linha de base. Cosseno compara públicos em comum ajustando pelo tamanho de cada público. SVD aprende uma representação de 32 dimensões. Todos recebem a mesma janela de validação.
+- **Quais métodos entram no treino diário?** Popularidade estabelece a linha de base. Cosseno compara públicos em comum ajustando pelo tamanho de cada público. SVD aprende uma representação de 32 dimensões. O cosseno assimétrico reduz a penalização pelo tamanho do público do candidato. Os quatro usam a mesma janela de validação. O experimento original comparou popularidade, cosseno e SVD.
 - **O que representa um acerto?** Pelo menos uma das cinco indicações apareceu entre os artistas novos ouvidos naquele dia. Na avaliação offline conhecemos o histórico do ouvinte e excluímos os artistas já ouvidos. Na interface, conhecemos apenas os três artistas informados.
 - **Que número mostrar?** Na aba **Experimento**, o cosseno obteve 14,53% na validação e 15,05% no teste do experimento original por nome. Na aba do MLflow diário, leia o resultado da rodada que está demonstrando. Ela usa IDs de artista, outra janela temporal e o corte de disponibilidade das escutas. [Validação original](../resultados/validacao.json) · [Teste original](../resultados/teste.json)
 - **Que ganho veio do ETL?** Na comparação por nome versus MBID de 04 a 07/12, foram 78.788 avaliações ouvinte-dia pareadas. O Hit Rate@5 passou de 14,33% para 15,87%. Grafias ambíguas sem IDs continuam auditáveis na tabela de eventos. [Resultados e protocolo](../README.md#créditos-de-artistas-no-treino-diário)

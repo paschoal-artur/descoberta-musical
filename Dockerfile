@@ -42,6 +42,7 @@ COPY --chown=dupla:dupla modelos/ modelos/
 COPY resultados/ resultados-base/
 RUN mkdir -p resultados && chown dupla:dupla resultados
 
+COPY config/nomes-exibicao.csv config/nomes-exibicao.csv
 COPY --from=interface /web/dist frontend/dist
 USER dupla
 CMD ["uvicorn", "src.servico.app:app", "--host", "0.0.0.0", "--port", "8765"]

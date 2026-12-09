@@ -42,7 +42,7 @@ docker compose up -d --no-build --wait
 docker compose exec -T airflow .venv-modelos/bin/python -u - 2026-12-07 < bin/ensaio-docker.py
 ```
 
-O ensaio confere os testes do dbt, os três métodos no MLflow, a assinatura do campeão e cinco recomendações da API. Uma rodada já concluída com os mesmos dados e protocolo permite recuperar o binário do MLflow para o volume local. Em `GET /saude`, a publicação diária informa `criterio_catalogo=todos_do_treino`, a contagem de artistas daquela janela e a versão do binário.
+O ensaio confere os testes do dbt, os quatro candidatos diários no MLflow, a assinatura do campeão e cinco recomendações da API. Uma rodada já concluída com os mesmos dados e protocolo permite recuperar o binário do MLflow para o volume local. Em `GET /saude`, a publicação diária informa `criterio_catalogo=todos_do_treino`, a contagem de artistas daquela janela e a versão do binário.
 
 Para disparar manualmente uma execução para um dia específico dentro da janela:
 

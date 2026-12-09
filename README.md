@@ -38,7 +38,7 @@ flowchart TD
     M --> S["FastAPI confere SHA-256 e carrega o binário"]
     S --> R["React exibe 5 recomendações explicadas"]
     T --> H["Resultados exibidos na aba Experimento"]
-    E --> J["treino_diario · compara os três métodos na validação"]
+    E --> J["treino_diario · compara quatro métodos na validação"]
     J --> K["Testa o campeão, registra no MLflow Diário e promove se aprovado"]
     K -->|SHA-256 conferido| S
 ```
@@ -78,13 +78,19 @@ O experimento **Descoberta musical · Créditos de artistas** compara o catálog
 
 Na comparação de 04 a 07/12, a base pareada somou 78.788 avaliações de ouvinte por dia. O catálogo por nome acertou 11.290 vezes (14,33%) e o catálogo por MBID, 12.503 (15,87%). No treino fixo que alimentou essa comparação, 4.760.236 escutas já continham pelo menos um MBID, 392.114 receberam créditos por correspondência de grafia e 1.073.358 ficaram sem identificação de artista.
 
+### Experimento manual de hiperparâmetros
+
+A DAG `grade_beta` roda em paralelo ao campeonato publicado. No Airflow, dispare-a com a data de teste no campo `teste`. Ela usa a janela de treino do campeonato e compara os betas 0,1, 0,2, 0,3, 0,4 e 0,5 na véspera do teste. O MLflow registra cada tentativa como execução filha em **Descoberta musical · Grade temporal de beta**. O teste e o artefato experimental correspondem ao beta escolhido na validação. A API continua seguindo o ponteiro da DAG `treino_diario`.
+
+Para auditar o campeão servido da mesma data, ative `auditar_nomes`. O artefato `prioridades-nomes.json` conta em quantas posições do top 5 cada MBID sem nome apareceu para os trios da avaliação, usando as mesmas exclusões da interface. O comando `python -m src.dados.nomes_exibicao prioridades-nomes.json --limite 40 --relatorio enriquecimento.json` resolve os primeiros IDs por crédito individual identificado ou consulta exata ao MusicBrainz e atualiza `config/nomes-exibicao.csv`. A API lê essa tabela na carga de cada binário. Ao reconstruir e reiniciar somente o serviço, os nomes da busca e das recomendações são atualizados sem alterar o treino ou a versão do modelo.
+
 ## Catálogo do treino diário e da API
 
-Cada rodada diária inclui todos os MBIDs presentes nas escutas de treino da janela, inclusive artistas com um único ouvinte. O tamanho varia a cada dia. O cosseno guarda um índice esparso de presença por ouvinte e artista. Ao receber um trio, a API calcula três linhas de público em comum e afinidade. O SVD guarda os vetores dos artistas e também calcula a afinidade do trio sob demanda. A popularidade usa a ordem de público do treino. A validação diária compara os três métodos sobre o mesmo catálogo.
+Cada rodada diária inclui todos os MBIDs presentes nas escutas de treino da janela, inclusive artistas com um único ouvinte. O tamanho varia a cada dia. O cosseno guarda um índice esparso de presença por ouvinte e artista. Ao receber um trio, a API calcula três linhas de público em comum e afinidade. O SVD guarda os vetores dos artistas e também calcula a afinidade do trio sob demanda. A popularidade usa a ordem de público do treino. O quarto candidato diário é o cosseno assimétrico. Ele usa o mesmo índice e reduz o peso do tamanho do público do candidato na normalização (beta de 0,2). Os quatro métodos são avaliados com os mesmos trios e o mesmo catálogo.
 
 Em `GET /saude`, `artistas` informa a contagem da versão carregada, `criterio_catalogo` informa o recorte e `calculo_afinidade` indica como o modelo atende a requisição. A busca aceita nome ou MBID. O parâmetro `limite` controla quantas sugestões a busca devolve. A referência histórica reproduzível de 04/12 usa o Top 2.000.
 
-Na rodada de 07/12, o treino incluiu 212.454 artistas. Na validação de 06/12, o cosseno acertou para 1.605 dos 21.908 ouvintes, o SVD para 1.015 e a popularidade para 968. No teste de 07/12, o campeão acertou para 2.134 dos 25.733 ouvintes elegíveis (8,29%). A ampliação também muda quais ouvintes entram na avaliação e quais são seus três favoritos. A comparação pareada abaixo mantém os trios fixos para isolar o efeito dos candidatos. [Resultado diário com o catálogo integral](resultados/treino-integral-2026-12-07.json)
+Na rodada de 07/12 com o protocolo anterior de três candidatos, o treino incluiu 212.454 artistas. Na validação de 06/12, o cosseno acertou para 1.605 dos 21.908 ouvintes, o SVD para 1.015 e a popularidade para 968. No teste de 07/12, o campeão acertou para 2.134 dos 25.733 ouvintes elegíveis (8,29%). A ampliação também muda quais ouvintes entram na avaliação e quais são seus três favoritos. A comparação pareada abaixo mantém os trios fixos para isolar o efeito dos candidatos. [Resultado diário com o catálogo integral](resultados/treino-integral-2026-12-07.json)
 
 O catálogo conserva cada MBID inclusive quando o treino e o arquivo de nomes não fornecem uma grafia individual. Nessa rodada, 51.744 artistas aparecem pelo identificador na busca e nas recomendações. Um exemplo pesquisável pelo nome é Aishah, que teve um ouvinte e ocupou a posição 200.000 na ordenação por público.
 
@@ -113,7 +119,7 @@ O [histórico diário de entrada das escutas](resultados/historico-coleta.md) mo
 | `dags/`, `bin/`, `config/` | DAGs de coleta e treino diário, script de inicialização local, dependências e manifesto fixo dos lotes de validação (`config/lotes-validacao.json`). |
 | `src/dados/`, `dbt/` | Módulo de Pipeline de Dados: download retomável com SHA-256, partições Parquet, modelos SQL do dbt e testes de qualidade no DuckDB. |
 | `notebooks/` | Análise Exploratória de Dados (`analise_exploratoria.ipynb`) com justificativa quantitativa do corte temporal, normalização e catálogo. |
-| `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação dos 3 candidatos, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
+| `src/modelos/`, `modelos/` | Módulo de Pipeline de Modelos: comparação de três candidatos no experimento original e quatro no treino diário, treino do campeão, rastreamento no MLflow e binário `.joblib` compactado (`3,1 MB`). |
 | `src/servico/`, `frontend/` | Módulo de Serviço: API FastAPI com verificação de integridade do binário e interface web em React + TypeScript + Vite. |
 | `resultados/`, `tests/`, `docs/` | Resultados verificados, testes automatizados e documentação técnica para reprodução e arguição. |
 

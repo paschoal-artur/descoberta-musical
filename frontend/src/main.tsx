@@ -39,6 +39,7 @@ type Experimento = {
 const metodos: Record<string, string> = {
   popularidade: "Popularidade",
   cosseno: "Similaridade de cosseno",
+  cosseno_assimetrico: "Cosseno assimétrico",
   svd: "SVD",
 };
 const inteiro = (v: number) => v.toLocaleString("pt-BR");
@@ -580,7 +581,7 @@ function Descobrir() {
               <p>
               {vagasTrio === 2
                 ? "As três primeiras sugestões têm a maior soma de afinidades com seu trio. Nas duas últimas vagas, priorizamos quem compartilha público com cada uma das suas escolhas, comparando a ligação mais fraca de cada candidato."
-                : metodo === "cosseno"
+                : metodo === "cosseno" || metodo === "cosseno_assimetrico"
                 ? "O modelo soma a afinidade de cada sugestão com os três artistas que você escolheu. A afinidade leva em conta o tamanho de cada público."
                 : `Cinco indicações por ${(metodos[metodo] ?? metodo).toLowerCase()}.`}
               </p>

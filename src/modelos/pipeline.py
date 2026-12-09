@@ -18,7 +18,7 @@ from sklearn.preprocessing import normalize
 
 from src.dados.banco_treino import arquivos_da_particao
 from src.dados.lotes import salvar_json, trava
-from src.modelos.recomendador import CossenoPorTrio, compactar_modelo, preparar_modelo, ranking
+from src.modelos.recomendador import BETA_ASSIMETRICO, CossenoPorTrio, compactar_modelo, preparar_modelo, ranking
 
 RAIZ = Path(__file__).resolve().parents[2]
 DADOS = RAIZ / "dados/processados"
@@ -99,6 +99,12 @@ def ajustar(base, presenca, metodo):
     model = dict(base, metodo=metodo)
     if metodo == "cosseno":
         preparar_modelo(model)
+    elif metodo == "cosseno_assimetrico":
+        if "indice" in base:
+            model["indice"] = base["indice"].com_beta(BETA_ASSIMETRICO)
+        else:
+            model["beta"] = BETA_ASSIMETRICO
+            preparar_modelo(model)
     elif metodo == "svd":
         dimensoes = min(DIMENSOES, min(presenca.shape) - 1)
         svd = TruncatedSVD(n_components=dimensoes, n_iter=7, random_state=42)

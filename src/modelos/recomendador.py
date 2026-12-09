@@ -1,19 +1,35 @@
 """O mesmo ranking serve a avaliação offline e as requisições da API."""
+import copy
 import unicodedata
 
 import numpy as np
 
 
 VAGAS_TRIO = 2
+# Expoente do público do candidato no cosseno assimétrico, escolhido na validação de 06/12
+# entre 0,5 (cosseno), 0,3 e 0,2. Valores menores penalizam menos artistas com público grande.
+BETA_ASSIMETRICO = 0.2
+METODOS_COSSENO = ("cosseno", "cosseno_assimetrico")
 
 
 class CossenoPorTrio:
-    """Índices binários internos. Cada linha de ouvinte é uma posição no índice."""
-    def __init__(self, contagens):
+    """Índices binários internos. Cada linha de ouvinte é uma posição no índice.
+
+    Com beta = 0,5 a afinidade é o cosseno: comuns / (sqrt(pub_semente) * sqrt(pub_candidato)).
+    Com outro beta, é o cosseno assimétrico: comuns / (pub_semente^(1-beta) * pub_candidato^beta).
+    """
+    def __init__(self, contagens, beta=0.5):
         self.por_ouvinte = contagens.astype(np.int32)
         self.por_ouvinte.data.fill(1)
         self.por_artista = self.por_ouvinte.T.tocsr()
         self.normas = np.sqrt(np.diff(self.por_artista.indptr).astype(np.float32))
+        self.beta = beta
+
+    def com_beta(self, beta):
+        """Compartilha os índices esparsos e muda só o expoente da normalização."""
+        copia = copy.copy(self)
+        copia.beta = beta
+        return copia
 
     def comuns(self, trio):
         # Só este bloco de três linhas é denso. O produto é o público em comum.
@@ -22,7 +38,14 @@ class CossenoPorTrio:
     def afinidades(self, trio, comuns=None):
         if comuns is None:
             comuns = self.comuns(trio)
-        return comuns.astype(np.float32) / (self.normas[trio, None] * self.normas)
+        beta = getattr(self, "beta", 0.5)  # binários antigos não têm o atributo
+        if beta == 0.5:
+            return comuns.astype(np.float32) / (self.normas[trio, None] * self.normas)
+        publico = np.diff(self.por_artista.indptr).astype(np.float32)
+        denominador = publico[trio, None] ** (1 - beta) * publico ** beta
+        afinidades = np.zeros(comuns.shape, dtype=np.float32)
+        np.divide(comuns.astype(np.float32), denominador, out=afinidades, where=denominador > 0)
+        return afinidades
 
     def bytes_dos_indices(self):
         return self.normas.nbytes + sum(m.data.nbytes + m.indices.nbytes + m.indptr.nbytes
@@ -30,7 +53,7 @@ class CossenoPorTrio:
 
 
 def vagas_publicadas(modelo):
-    return VAGAS_TRIO if modelo["metodo"] == "cosseno" else 0
+    return VAGAS_TRIO if modelo["metodo"] in METODOS_COSSENO else 0
 
 
 def busca_normalizada(texto):
@@ -39,9 +62,15 @@ def busca_normalizada(texto):
 
 
 def preparar_modelo(modelo):
-    if modelo.get("metodo") == "cosseno" and "comum" in modelo and "similaridade" not in modelo:
-        norma = np.sqrt(modelo["publico"].astype(np.float32))
-        denominador = norma[:, None] * norma
+    if modelo.get("metodo") in METODOS_COSSENO and "comum" in modelo and "similaridade" not in modelo:
+        publico = modelo["publico"].astype(np.float32)
+        # Os primeiros artefatos densos assimétricos usavam 0.2 e não gravavam o expoente.
+        beta = modelo.setdefault("beta", 0.2) if modelo["metodo"] == "cosseno_assimetrico" else 0.5
+        if beta == 0.5:
+            norma = np.sqrt(publico)
+            denominador = norma[:, None] * norma
+        else:
+            denominador = publico[:, None] ** (1 - beta) * publico ** beta
         similaridade = np.zeros_like(denominador)
         np.divide(modelo["comum"].astype(np.float32), denominador, out=similaridade, where=denominador > 0)
         modelo["similaridade"] = similaridade
@@ -49,7 +78,7 @@ def preparar_modelo(modelo):
 
 
 def compactar_modelo(modelo):
-    if modelo.get("metodo") == "cosseno":
+    if modelo.get("metodo") in METODOS_COSSENO:
         return {chave: valor for chave, valor in modelo.items() if chave != "similaridade"}
     return dict(modelo)
 

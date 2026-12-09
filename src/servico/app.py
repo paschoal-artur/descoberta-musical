@@ -1,5 +1,6 @@
 """API do recomendador e distribuição da interface React no mesmo endereço."""
 from collections import Counter
+import csv
 from heapq import nsmallest
 from itertools import islice
 import hashlib
@@ -83,6 +84,16 @@ class RecomendacoesResposta(BaseModel):
     sugestoes: list[SugestaoItem]
 
 
+def aplicar_nomes_exibicao(modelo, caminho):
+    """Aplica o dicionário somente aos rótulos ausentes, antes de montar a busca."""
+    if modelo.get("identidade_artista") != "mbid" or not caminho.is_file():
+        return
+    with caminho.open(encoding="utf-8", newline="") as arq:
+        rotulos = {r["mbid"]: r["nome"].strip() for r in csv.DictReader(arq) if r["nome"].strip()}
+    modelo["nomes"] = [rotulos.get(i, nome) if nome == i else nome
+                       for i, nome in zip(modelo["ids"], modelo["nomes"], strict=True)]
+
+
 def _carregar_estado(pasta: Path, selecao: dict, *, origem_padrao: str):
     arquivo = selecao["arquivo"]
     if not isinstance(arquivo, str) or not arquivo or Path(arquivo).name != arquivo:
@@ -95,6 +106,7 @@ def _carregar_estado(pasta: Path, selecao: dict, *, origem_padrao: str):
         if hashlib.file_digest(fd, "sha256").hexdigest() != selecao["sha256"]:
             raise RuntimeError("Falha ao conferir o modelo publicado")
     modelo = preparar_modelo(joblib.load(arq))
+    aplicar_nomes_exibicao(modelo, RAIZ / "config" / "nomes-exibicao.csv")
     origem = str(selecao.get("origem") or origem_padrao)
     corte_utc = selecao.get("corte_utc") or ("2026-12-03" if origem == "oficial" else "")
     dia_teste = selecao["dia_teste"] if "dia_teste" in selecao else ("2026-12-04" if origem == "oficial" else None)

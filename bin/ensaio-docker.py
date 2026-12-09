@@ -77,7 +77,7 @@ def conferir_campeao(dia, treino):
     rid = run.info.run_id
     filhos = cliente.search_runs([exp.experiment_id], f"tags.mlflow.parentRunId = '{rid}' and attributes.status = 'FINISHED'")
     taxas = {r.data.params["metodo"]: r.data.metrics["hit_rate_5"] for r in filhos}
-    if set(taxas) != set(pipeline.METODOS):
+    if set(taxas) != set(diario.METODOS):
         raise RuntimeError("A comparação de validação no MLflow está incompleta.")
     p = run.data.params
     print(f"MLflow experimento {exp.experiment_id}, run {rid}, origem {run.data.tags.get('execucao_airflow')}")
