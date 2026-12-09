@@ -65,6 +65,9 @@ main { flex: 1; padding-block: clamp(32px, 5vw, 72px); }
 .dropdown ul, .faixas { padding: 0; margin: 0; list-style: none; }
 .dropdown li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; cursor: pointer; border-radius: 5px; }
 .dropdown li[aria-selected="true"], .dropdown li:hover { background: var(--wash); color: var(--accent); }
+.dropdown ul { max-height: min(52vh, 24rem); overflow-y: auto; }
+.dropdown .filtro-exato { margin: 4px 10px; color: var(--accent); background: transparent; border: 0; padding: 4px 0; text-decoration: underline; cursor: pointer; }
+.detalhe-homonimo { display: block; color: var(--muted); font-size: .8em; }
 .dropdown p { padding: 8px 10px; color: var(--muted); }
 .selecionados, .inspiracao > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .inspiracao, .selecionados { margin-top: 15px; }

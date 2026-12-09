@@ -35,6 +35,10 @@ class TesteCreditos(unittest.TestCase):
                 ouvir(1,"C",[c],"solo","2026-12-01 07:00")
                 ouvir(2,"A feat. B",[],"fallback","2026-12-01 09:00")
                 ouvir(3,"A, trilha desconhecida",[],"ambiguo","2026-12-01 10:00")
+                w1, w2 = "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"
+                ouvir(4, "W", [w1], "faixa1", "2026-12-01 11:00")
+                ouvir(4, "W", [w2], "faixa2", "2026-12-01 12:00")
+                ouvir(4, "W", [], "sem-id", "2026-12-01 13:00")
                 db.sql("from eventos").write_parquet(str(treino))
                 db.execute("delete from eventos")
                 ouvir(1,"D & E",[d,e],"nova","2026-12-03 12:00")
@@ -50,6 +54,9 @@ class TesteCreditos(unittest.TestCase):
                                  {a:1,b:1,c:1})
                 self.assertEqual(dict(db.sql("select artista,total_escutas from perfil_ouvinte_mbid where ouvinte=2").fetchall()),{a:1,b:1})
                 self.assertEqual(db.sql("select count(*) from perfil_ouvinte_mbid where ouvinte=3").fetchone()[0],0)
+                self.assertEqual(dict(db.sql("select artista,total_escutas from perfil_ouvinte_mbid where ouvinte=4").fetchall()),
+                                 {w1: 1, w2: 1})
+                self.assertEqual(db.sql("select count(*) from creditos_por_nome where artista='w'").fetchone()[0], 0)
                 # Catálogo sintético com espaço para três escolhas e cinco resultados.
                 db.execute("""create temp table catalogo as select unnest(?) as artista, unnest(range(8))::int as indice""",
                            [[a,b,c,d,e,"f","g","h"]])

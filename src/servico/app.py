@@ -1,5 +1,7 @@
 """API do recomendador e distribuição da interface React no mesmo endereço."""
+from collections import Counter
 from heapq import nsmallest
+from itertools import islice
 import hashlib
 import json
 import logging
@@ -53,6 +55,7 @@ class SaudeResposta(BaseModel):
 class ArtistaItem(BaseModel):
     id: str
     nome: str
+    ouvintes_homonimo: int | None = None
 
 
 class ConexaoArtista(BaseModel):
@@ -109,12 +112,47 @@ def _carregar_estado(pasta: Path, selecao: dict, *, origem_padrao: str):
             chave = normalizar_id(nome)
             por_nome[chave] = i if chave not in por_nome else None
         por_id.update({n: i for n, i in por_nome.items() if i is not None and n not in por_id})
+    busca = [busca_normalizada(n) for n in modelo["nomes"]]
+    if modelo.get("identidade_artista") == "mbid":
+        # Um UUID sem rótulo continua acessível pela consulta ao identificador completo.
+        busca = ["" if nome == mbid else chave
+                 for chave, nome, mbid in zip(busca, modelo["nomes"], modelo["ids"], strict=True)]
+    homonimos = {nome for nome, n in Counter(busca).items() if nome and n > 1}
     return {
         "modelo": modelo,
         "selecao": dados_selecao,
         "por_id": por_id,
-        "busca": [busca_normalizada(n) for n in modelo["nomes"]],
+        "busca": busca,
+        "homonimos": homonimos,
     }
+
+
+def buscar_artistas(estado, q, limite, exata=False):
+    termos = busca_normalizada(q).split()
+    busca = estado["busca"]
+    modelo = estado["modelo"]
+    consulta = " ".join(termos)
+    exato = estado["por_id"].get(consulta)
+    if exato is not None and modelo["ids"][exato] == consulta and modelo.get("identidade_artista") == "mbid":
+        indices = [exato]
+    elif exata:
+        indices = islice((i for i, nome in enumerate(busca) if consulta and nome == consulta), limite)
+    elif len(consulta) == 1:
+        # O índice do catálogo segue o público em ordem decrescente.
+        indices = islice((i for i, nome in enumerate(busca) if nome.startswith(consulta)), limite)
+    elif termos:
+        candidatos = (i for i, nome in enumerate(busca) if termos[0] in nome and all(t in nome for t in termos[1:]))
+        indices = nsmallest(limite, candidatos, key=lambda i: (busca[i] != consulta, not busca[i].startswith(consulta),
+                                                               consulta not in busca[i], i))
+    else:
+        indices = islice((i for i, nome in enumerate(busca) if nome), limite)
+    itens = []
+    for i in indices:
+        item = {"id": modelo["ids"][i], "nome": modelo["nomes"][i]}
+        if busca[i] in estado["homonimos"]:
+            item["ouvintes_homonimo"] = int(modelo["publico"][i])
+        itens.append(item)
+    return itens
 
 
 def criar_app(
@@ -186,23 +224,10 @@ def criar_app(
             "dia_teste": selecao["dia_teste"],
         }
 
-    @app.get("/artistas", response_model=list[ArtistaItem], summary="Busca artistas no catálogo")
-    def artistas(q: str = Query("", max_length=200), limite: int = Query(8, ge=1, le=30)):
+    @app.get("/artistas", response_model=list[ArtistaItem], response_model_exclude_none=True, summary="Busca artistas no catálogo")
+    def artistas(q: str = Query("", max_length=200), limite: int = Query(8, ge=1, le=30), exata: bool = False):
         estado = sincronizar_modelo(app)
-        termos = busca_normalizada(q).split()
-        busca = estado["busca"]
-        modelo = estado["modelo"]
-        consulta = " ".join(termos)
-        exato = estado["por_id"].get(consulta)
-        if exato is not None and modelo["ids"][exato] == consulta and modelo.get("identidade_artista") == "mbid":
-            indices = [exato]
-        elif termos:
-            candidatos = (i for i, nome in enumerate(busca) if termos[0] in nome and all(t in nome for t in termos[1:]))
-            indices = nsmallest(limite, candidatos, key=lambda i: (busca[i] != consulta, not busca[i].startswith(consulta),
-                                                                   consulta not in busca[i], i))
-        else:
-            indices = range(min(limite, len(busca)))
-        return [{"id": modelo["ids"][i], "nome": modelo["nomes"][i]} for i in indices[:limite]]
+        return buscar_artistas(estado, q, limite, exata)
 
     @app.post(
         "/recomendacoes",

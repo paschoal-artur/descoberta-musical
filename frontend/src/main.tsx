@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 
-type Artista = { id: string; nome: string };
+type Artista = { id: string; nome: string; ouvintes_homonimo?: number };
 type Conexao = { artista: string; ouvintes_em_comum: number; contribuicao?: number; afinidade?: number };
 type Sugestao = Artista & {
   origem: string;
@@ -269,6 +269,7 @@ function Relatorio({ original }: { original: boolean }) {
 function Descobrir() {
   const [escolhas, setEscolhas] = useState<Artista[]>([]);
   const [texto, setTexto] = useState("");
+  const [exata, setExata] = useState(false);
   const [foco, setFoco] = useState(false);
   const [opcoes, setOpcoes] = useState<Artista[]>([]);
   const [catalogo, setCatalogo] = useState<number | null>(null);
@@ -284,6 +285,11 @@ function Descobrir() {
   const entrada = useRef<HTMLInputElement>(null);
   const pedido = useRef<AbortController | null>(null);
   const tituloResultado = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (foco && indice >= 0) {
+      document.getElementById(`opcao-${indice}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [foco, indice]);
   useEffect(() => {
     if (sugestoes.length && tituloResultado.current?.getClientRects().length) {
       tituloResultado.current.focus({ preventScroll: true });
@@ -315,7 +321,7 @@ function Descobrir() {
     const timer = window.setTimeout(
       () =>
         consultar<Artista[]>(
-          "/artistas?limite=10&q=" + encodeURIComponent(texto),
+          `/artistas?limite=${exata ? 30 : 10}&exata=${exata}&q=` + encodeURIComponent(texto),
           { signal: c.signal },
         )
           .then((lista) => {
@@ -323,7 +329,7 @@ function Descobrir() {
               setOpcoes(
                 lista
                   .filter((a) => !escolhas.some((e) => e.id === a.id))
-                  .slice(0, 6),
+                  .slice(0, exata ? 30 : 6),
               );
           })
           .catch(() => {
@@ -338,7 +344,7 @@ function Descobrir() {
       window.clearTimeout(timer);
       c.abort();
     };
-  }, [texto, escolhas, foco]);
+  }, [texto, escolhas, foco, exata]);
   function mudar(novas: Artista[]) {
     pedido.current?.abort();
     setCarregando(false);
@@ -347,6 +353,7 @@ function Descobrir() {
     setEscolhas(novas);
     setIndice(-1);
     setTexto("");
+    setExata(false);
     setFoco(false);
   }
   function adicionar(a: Artista) {
@@ -435,6 +442,7 @@ function Descobrir() {
                 onClick={() => setFoco(true)}
                 onChange={(e) => {
                   setTexto(e.target.value);
+                  setExata(false);
                   setFoco(true);
                 }}
                 onKeyDown={(e) => {
@@ -467,6 +475,12 @@ function Descobrir() {
             </div>
             {listaAberta && (
               <div className="dropdown">
+                {Array.from(texto.trim()).length === 1 && (
+                  <button type="button" className="filtro-exato" aria-pressed={exata}
+                    onClick={() => { setExata(!exata); entrada.current?.focus(); }}>
+                    {exata ? "Voltar às sugestões" : `Buscar só o nome “${texto.trim()}”`}
+                  </button>
+                )}
                 <ul
                   role="listbox"
                   id="opcoes"
@@ -481,7 +495,13 @@ function Descobrir() {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => adicionar(a)}
                     >
-                      {a.nome}
+                      <span>{a.nome}
+                        {a.ouvintes_homonimo !== undefined && (
+                          <small className="detalhe-homonimo" title={a.id}>
+                            {inteiro(a.ouvintes_homonimo)} {a.ouvintes_homonimo === 1 ? "ouvinte" : "ouvintes"} · ID {a.id.slice(0, 8)}
+                          </small>
+                        )}
+                      </span>
                       <Icone nome="mais" />
                     </li>
                   ))}
@@ -504,9 +524,9 @@ function Descobrir() {
                 <button
                   key={a.id}
                   onClick={() => mudar(escolhas.filter((e) => e.id !== a.id))}
-                  aria-label={"Remover " + a.nome}
+                  aria-label={`Remover ${a.nome}${a.ouvintes_homonimo !== undefined ? " · " + a.id.slice(0, 8) : ""}`}
                 >
-                  {a.nome}
+                  {a.nome}{a.ouvintes_homonimo !== undefined && ` · ${a.id.slice(0, 8)}`}
                   <Icone nome="fechar" />
                 </button>
               ))}
